@@ -1,0 +1,16 @@
+.env
+*.sqlite3
+db.sqlite3
+password.txt
+passwords/
+*.log
+logs/
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+media/
+staticfiles/
