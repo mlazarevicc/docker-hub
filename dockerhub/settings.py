@@ -12,21 +12,45 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 
 import os
 from pathlib import Path
+from secrets import token_urlsafe
+from urllib.parse import quote
+
+from django.core.exceptions import ImproperlyConfigured
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 
-# Quick-start development settings - unsuitable for production
-# See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
+def _environment_flag(name, default=False):
+    value = os.environ.get(name)
+    if value is None:
+        return default
 
-# SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-tki3esgm$gu99_%k&8_c9bb()%z8z1xdkgph*2_0)@^e$czdw-'
+    normalized = value.strip().lower()
+    if normalized in {'1', 'true', 'yes', 'on'}:
+        return True
+    if normalized in {'0', 'false', 'no', 'off'}:
+        return False
+    raise ImproperlyConfigured(
+        f'{name} must be set to a boolean value (ON/OFF, true/false, or 1/0).'
+    )
 
-# SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
 
-ALLOWED_HOSTS = []
+UKS_TEST_DB = _environment_flag('UKS_TEST_DB')
+
+SECRET_KEY = os.environ.get('SECRET_KEY')
+if not SECRET_KEY:
+    if UKS_TEST_DB:
+        SECRET_KEY = token_urlsafe(50)
+    else:
+        raise ImproperlyConfigured('Set SECRET_KEY in the environment.')
+
+DEBUG = _environment_flag('DEBUG')
+ALLOWED_HOSTS = [
+    host.strip()
+    for host in os.environ.get('ALLOWED_HOSTS', '').split(',')
+    if host.strip()
+]
 
 
 # Application definition
@@ -78,16 +102,54 @@ WSGI_APPLICATION = 'dockerhub.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
 
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.postgresql',
-        'NAME': os.environ.get('POSTGRES_DB', 'dockerhub'),
-        'USER': os.environ.get('POSTGRES_USER', 'postgres'),
-        'PASSWORD': os.environ.get('POSTGRES_PASSWORD', 'postgres'),
-        'HOST': os.environ.get('POSTGRES_HOST', '127.0.0.1'),
-        'PORT': os.environ.get('POSTGRES_PORT', '5432'),
+if UKS_TEST_DB:
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': ':memory:',
+        }
     }
-}
+    CACHES = {
+        'default': {
+            'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+            'LOCATION': 'dockerhub-unit-tests',
+        }
+    }
+else:
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.postgresql',
+            'NAME': os.environ.get('POSTGRES_DB', 'dockerhub'),
+            'USER': os.environ.get('POSTGRES_USER', 'postgres'),
+            'PASSWORD': os.environ.get('POSTGRES_PASSWORD', ''),
+            'HOST': os.environ.get('POSTGRES_HOST', '127.0.0.1'),
+            'PORT': os.environ.get('POSTGRES_PORT', '5432'),
+        }
+    }
+
+    redis_username = os.environ.get('REDIS_USERNAME', '')
+    redis_password = os.environ.get('REDIS_PASSWORD', '')
+    redis_credentials = ''
+    if redis_username or redis_password:
+        redis_credentials = quote(redis_username, safe='')
+        if redis_password:
+            redis_credentials += f':{quote(redis_password, safe="")}'
+        redis_credentials += '@'
+
+    redis_location = (
+        f'redis://{redis_credentials}'
+        f'{os.environ.get("REDIS_HOST", "127.0.0.1")}:'
+        f'{os.environ.get("REDIS_PORT", "6379")}/'
+        f'{os.environ.get("REDIS_DB", "0")}'
+    )
+    CACHES = {
+        'default': {
+            'BACKEND': 'django.core.cache.backends.redis.RedisCache',
+            'LOCATION': redis_location,
+            'KEY_PREFIX': os.environ.get('REDIS_CACHE_KEY_PREFIX')
+            or 'dockerhub',
+        }
+    }
 
 
 # Password validation
