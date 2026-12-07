@@ -95,7 +95,21 @@ python manage.py test --settings=dockerhub.settings_integration
 ```
 
 The integration profile creates a separate PostgreSQL test database and applies
-a dedicated Redis cache-key prefix. GitHub Actions runs both profiles.
+a dedicated Redis cache-key prefix.
+
+## Continuous integration
+
+[![Django CI on develop](https://github.com/mlazarevicc/docker-hub/actions/workflows/django.yml/badge.svg?branch=develop&event=push)](https://github.com/mlazarevicc/docker-hub/actions/workflows/django.yml)
+
+Django CI runs when a pull request targeting `develop` is opened, reopened,
+or updated with new commits. It installs `requirements.txt` on a pinned Python
+version, runs the fast test profile, and then runs integration tests with
+PostgreSQL and Redis. Elasticsearch and registry checks will be added once those
+services are introduced.
+
+Successful runs publish an HTML report for both test profiles under
+**coverage-report** from the run's **Artifacts** section. Download it and open `index.html`.
+Coverage is reported from the first milestone without a minimum percentage.
 
 ## Git workflow
 
@@ -138,7 +152,7 @@ After merging, another team member must perform a post-merge peer verification o
 Where repository permissions allow, protect `develop` and `main`:
 
 - Require pull requests before merging.
-- Require a successful Django CI check.
+- Require the Django CI `build` status check to pass before merging.
 - Require at least one approval.
 - Prevent direct pushes.
 - On `main`, also prevent force pushes and deletions.
