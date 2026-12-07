@@ -76,6 +76,41 @@ python manage.py runserver
 
 Open http://127.0.0.1:8000/.
 
+## Docker image
+
+Build the application image from the repository root:
+
+```powershell
+docker build -t docker-hub .
+```
+
+The image collects Django static files into `/app/staticfiles` during the build
+and starts the application with Gunicorn on port 8000. It does not include
+PostgreSQL or Redis; those services and a migrated database must be available
+separately.
+
+Copy the environment example and set a real `SECRET_KEY`, the PostgreSQL
+password, and the connection settings for services reachable from the
+container:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+For services running directly on the Docker host, use a hostname reachable from
+inside the container (for example, `host.docker.internal` on Docker Desktop)
+instead of `127.0.0.1` for `POSTGRES_HOST` and `REDIS_HOST`. The later Compose
+setup will use its service names for these hosts. Start the container with the
+environment file:
+
+```powershell
+docker run --rm --name docker-hub -p 8000:8000 --env-file .env docker-hub
+```
+
+The Django settings read configuration from the container's environment. The
+environment file is passed to Docker by `--env-file`; the application does not
+load `.env` itself. Open http://localhost:8000/.
+
 ## Tests
 
 Run the fast suite without PostgreSQL or Redis:
