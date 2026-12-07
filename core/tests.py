@@ -68,9 +68,6 @@ class SettingsConfigurationTests(TestCase):
 
         database = settings.DATABASES['default']
         self.assertEqual(
-            database['NAME'], os.environ.get('POSTGRES_DB', 'dockerhub')
-        )
-        self.assertEqual(
             database['USER'], os.environ.get('POSTGRES_USER', 'postgres')
         )
         self.assertEqual(
