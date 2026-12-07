@@ -6,8 +6,8 @@ A Django implementation of a Docker Hub-like platform.
 
 - Python 3.12+
 - Django 5.2
-- PostgreSQL for local development
-- Docker, Docker Compose, Redis, NGINX, and Elasticsearch will be introduced by later setup issues
+- PostgreSQL and Redis for normal runtime and integration tests
+- SQLite and Django's in-memory cache for fast local tests
 
 ## Local setup
 
@@ -20,25 +20,49 @@ python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-Install and start PostgreSQL locally, then create a database named `dockerhub`.
-The default development connection settings are:
+Copy `.env.example` as a reference for the required environment variables. Django
+reads the process environment directly; it does not load a `.env` file. Set
+`SECRET_KEY` to a newly generated random value, set `DEBUG` to `True` only for
+local development, and provide comma-separated hostnames in `ALLOWED_HOSTS`.
+Generate a key with:
+
+```powershell
+python -c "import secrets; print(secrets.token_urlsafe(50))"
+```
+
+Install and start PostgreSQL and Redis locally, create the database named by
+`POSTGRES_DB`, and configure their connection variables before starting the
+application.
+
+The PostgreSQL variables are:
 
 ```text
 POSTGRES_DB=dockerhub
 POSTGRES_USER=postgres
-POSTGRES_PASSWORD=postgres
+POSTGRES_PASSWORD=<your-password>
 POSTGRES_HOST=127.0.0.1
 POSTGRES_PORT=5432
 ```
 
-Override these values in PowerShell when needed:
+The Redis variables are `REDIS_HOST`, `REDIS_PORT`, `REDIS_DB`,
+`REDIS_USERNAME`, and `REDIS_PASSWORD`. `REDIS_CACHE_KEY_PREFIX` namespaces
+cache keys; `POSTGRES_TEST_DB` optionally overrides the isolated database name
+used by the integration test runner.
+
+Set environment variables in PowerShell, for example:
 
 ```powershell
+$env:SECRET_KEY = "replace-with-a-random-secret"
+$env:DEBUG = "False"
+$env:ALLOWED_HOSTS = "localhost,127.0.0.1"
 $env:POSTGRES_DB = "dockerhub"
 $env:POSTGRES_USER = "postgres"
 $env:POSTGRES_PASSWORD = "your-password"
 $env:POSTGRES_HOST = "127.0.0.1"
 $env:POSTGRES_PORT = "5432"
+$env:REDIS_HOST = "127.0.0.1"
+$env:REDIS_PORT = "6379"
+$env:REDIS_DB = "0"
 ```
 
 Before applying migrations, configure the custom user model for the application.
@@ -54,13 +78,24 @@ Open http://127.0.0.1:8000/.
 
 ## Tests
 
-Run the complete Django test suite with:
+Run the fast suite without PostgreSQL or Redis:
 
 ```powershell
-python manage.py test
+$env:UKS_TEST_DB = "ON"
+python manage.py test --settings=dockerhub.settings_unit
 ```
 
-Django creates a separate PostgreSQL test database when running the test suite.
+This profile uses an in-memory SQLite database and in-memory cache. For
+service-backed integration tests, start PostgreSQL and Redis, configure the
+variables above, set `UKS_TEST_DB` to `OFF`, and run:
+
+```powershell
+$env:UKS_TEST_DB = "OFF"
+python manage.py test --settings=dockerhub.settings_integration
+```
+
+The integration profile creates a separate PostgreSQL test database and applies
+a dedicated Redis cache-key prefix. GitHub Actions runs both profiles.
 
 ## Git workflow
 
