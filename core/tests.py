@@ -8,6 +8,11 @@ from django.test import TestCase
 
 
 class SettingsConfigurationTests(TestCase):
+    def test_home_redirects_to_admin(self):
+        response = self.client.get('/')
+
+        self.assertRedirects(response, '/admin/', fetch_redirect_response=False)
+
     def test_security_settings_read_from_environment(self):
         if os.environ.get('SECRET_KEY'):
             self.assertEqual(settings.SECRET_KEY, os.environ['SECRET_KEY'])
@@ -54,7 +59,7 @@ class SettingsConfigurationTests(TestCase):
             self.assertEqual(
                 settings.DATABASES['default']['TEST']['NAME'],
                 os.environ.get('POSTGRES_TEST_DB')
-                or f'test_{settings.DATABASES["default"]["NAME"]}',
+                or f'test_{os.environ.get("POSTGRES_DB", "dockerhub")}',
             )
             self.assertEqual(
                 settings.CACHES['default']['KEY_PREFIX'],
