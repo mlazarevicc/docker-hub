@@ -65,10 +65,14 @@ $env:REDIS_PORT = "6379"
 $env:REDIS_DB = "0"
 ```
 
-Before applying migrations, configure the custom user model for the application.
-Until that model is configured, do not run `python manage.py migrate`.
+The custom `accounts.User` model is configured. Apply migrations before
+manually starting the development server:
 
-Start the development server after database setup:
+```powershell
+python manage.py migrate
+```
+
+Start the development server after database setup and migrations:
 
 ```powershell
 python manage.py runserver
@@ -110,6 +114,56 @@ docker run --rm --name docker-hub -p 8000:8000 --env-file .env docker-hub
 The Django settings read configuration from the container's environment. The
 environment file is passed to Docker by `--env-file`; the application does not
 load `.env` itself. Open http://localhost:8000/.
+
+## Docker Compose
+
+Start the full local stack from the repository root:
+
+```powershell
+docker compose up --build
+```
+
+Open http://localhost/. The root URL redirects to `/admin/`; the project
+specification describes a home page within the Repositories section rather
+than a global homepage. Nginx is the only service published to the host (port
+80). PostgreSQL and Redis are available to the app on the private Compose
+network.
+
+The Compose setup waits for healthy PostgreSQL and Redis services. The web
+container also retries the PostgreSQL connection, applies Django migrations,
+refreshes collected static files, and starts Gunicorn. No manual migration
+step is needed for this stack.
+
+On a clean checkout, Compose supplies local-development defaults, including a
+development-only `SECRET_KEY` and PostgreSQL password. They are not suitable
+for deployment. For other local values, copy `.env.example` to `.env` and
+replace its secret placeholders; Compose reads `.env` automatically. Set a
+strong `SECRET_KEY` and database/cache credentials in the environment for any
+non-local use. Compose uses its own `db` and `redis` service names for the
+container-to-container connections.
+
+The database is stored in the `postgres_data` named volume and persists across
+`docker compose down` followed by `docker compose up`. Do not use
+`docker compose down --volumes` unless you intend to delete that data.
+
+Static files are collected into `/app/staticfiles` by the web container and
+stored in the shared `staticfiles` named volume. Nginx mounts the same volume
+read-only at `/usr/share/nginx/html/static` and serves `/static/` requests
+directly. The web container refreshes the volume with `collectstatic` when it
+starts.
+
+Verify that Django is using Redis for its cache and can write/read a value:
+
+```powershell
+docker compose exec web python manage.py shell -c "from django.conf import settings; from django.core.cache import cache; assert settings.CACHES['default']['BACKEND'] == 'django.core.cache.backends.redis.RedisCache'; cache.set('compose-check', 'ok', 30); assert cache.get('compose-check') == 'ok'; print('Redis cache read/write OK')"
+```
+
+Stop the foreground stack with `Ctrl+C`. To remove the containers and network
+while keeping the database volume, run:
+
+```powershell
+docker compose down
+```
 
 ## Tests
 
