@@ -93,6 +93,13 @@ and starts the application with Gunicorn on port 8000. It does not include
 PostgreSQL or Redis; those services and a migrated database must be available
 separately.
 
+The public Docker Hub image is `ivanovicmarina/uks-dockerhub:latest`. Pull it
+with:
+
+```powershell
+docker pull ivanovicmarina/uks-dockerhub:latest
+```
+
 Copy the environment example and set a real `SECRET_KEY`, the PostgreSQL
 password, and the connection settings for services reachable from the
 container:
@@ -117,7 +124,8 @@ load `.env` itself. Open http://localhost:8000/.
 
 ## Docker Compose
 
-Start the full local stack from the repository root:
+Start the full local stack from the repository root. This Compose setup builds
+the web image from the local source:
 
 ```powershell
 docker compose up --build
