@@ -191,6 +191,30 @@ USE_TZ = True
 STATIC_URL = 'static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 
+# Application logging
+LOG_DIR = BASE_DIR / os.environ.get("LOG_DIR", "logs")
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "json_lines": {"()": "core.logging.JsonLineFormatter"},
+    },
+    "handlers": {
+        "application_file": {
+            "()": "core.logging.application_file_handler",
+            "filename": LOG_DIR / "application.log",
+            "maxBytes": 5 * 1024 * 1024,
+            "backupCount": 3,
+            "formatter": "json_lines",
+        },
+    },
+    "loggers": {
+        app: {"handlers": ["application_file"], "level": "INFO", "propagate": False}
+        for app in ("accounts", "analytics", "core", "explore", "repositories")
+    },
+}
+
+
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 
