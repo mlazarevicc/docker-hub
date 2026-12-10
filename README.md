@@ -79,6 +79,10 @@ python manage.py runserver
 ```
 
 Open http://127.0.0.1:8000/.
+The root URL displays the home page, and the shared navigation points to the
+planned Explore, account, repository, profile, and admin feature paths. When
+using Django's development server, set `DEBUG=True` so `runserver` serves the
+app's static stylesheet locally.
 
 ## Docker image
 
@@ -131,11 +135,10 @@ the web image from the local source:
 docker compose up --build
 ```
 
-Open http://localhost/. The root URL redirects to `/admin/`; the project
-specification describes a home page within the Repositories section rather
-than a global homepage. Nginx is the only service published to the host (port
-80). PostgreSQL and Redis are available to the app on the private Compose
-network.
+Open http://localhost/ for the home page. Nginx is the only service published
+to the host (port 80); it serves collected static files from `/static/` and
+proxies application requests to Django. PostgreSQL and Redis are available to
+the app on the private Compose network.
 
 The Compose setup waits for healthy PostgreSQL and Redis services. The web
 container also retries the PostgreSQL connection, applies Django migrations,

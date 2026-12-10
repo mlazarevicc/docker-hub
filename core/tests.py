@@ -9,16 +9,28 @@ from uuid import UUID
 from urllib.parse import unquote, urlsplit
 
 from django.conf import settings
+from django.contrib import messages
+from django.contrib.messages.storage.fallback import FallbackStorage
+from django.contrib.staticfiles import finders
+from django.core.exceptions import PermissionDenied
 from django.core.cache import cache
 from django.db import connection
-from django.test import SimpleTestCase, TestCase
+from django.templatetags.static import static
+from django.test import RequestFactory, SimpleTestCase, TestCase, override_settings
+from django.urls import get_resolver
+
+from accounts.models import User, UserRole
+
+from .views import home, page_not_found, permission_denied, server_error
 
 
 class SettingsConfigurationTests(TestCase):
-    def test_home_redirects_to_admin(self):
+    def test_home_page_is_the_root_route(self):
         response = self.client.get('/')
 
-        self.assertRedirects(response, '/admin/', fetch_redirect_response=False)
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, 'home.html')
+        self.assertContains(response, 'href="/explore/"')
 
     def test_security_settings_read_from_environment(self):
         if os.environ.get('SECRET_KEY'):
@@ -128,6 +140,111 @@ class SettingsConfigurationTests(TestCase):
         cache.set('settings-configuration-test', 'ready', timeout=5)
 
         self.assertEqual(cache.get('settings-configuration-test'), 'ready')
+
+
+class CorePageTests(TestCase):
+    def test_anonymous_navigation(self):
+        response = self.client.get('/')
+
+        for label, href in (
+            ('Explore', '/explore/'),
+            ('Login', '/login/'),
+            ('Register', '/register/'),
+        ):
+            with self.subTest(label=label):
+                self.assertContains(response, f'href="{href}">{label}</a>')
+        self.assertNotContains(response, 'User Management')
+
+    def test_regular_user_navigation(self):
+        user = User.objects.create_user(
+            username='regular-user', password='example-password'
+        )
+        self.client.force_login(user)
+
+        response = self.client.get('/')
+
+        for label, href in (
+            ('Explore', '/explore/'),
+            ('Repositories', '/repositories/'),
+            ('Profile', '/profile/'),
+            ('Logout', '/logout/'),
+        ):
+            with self.subTest(label=label):
+                self.assertContains(response, f'href="{href}">{label}</a>')
+        self.assertNotContains(response, 'href="/login/"')
+        self.assertNotContains(response, 'Official Repositories')
+
+    def test_admin_navigation(self):
+        user = User.objects.create_user(
+            username='admin-user',
+            password='example-password',
+            role=UserRole.ADMIN,
+        )
+        superadmin = User.objects.create_superuser(
+            username='superadmin',
+            password='example-password',
+            role=UserRole.SUPER_ADMIN,
+        )
+        for admin_user in (user, superadmin):
+            with self.subTest(role=admin_user.role):
+                self.client.force_login(admin_user)
+                response = self.client.get('/')
+
+                for label, href in (
+                    ('Explore', '/explore/'),
+                    ('Repositories', '/repositories/'),
+                    ('Profile', '/profile/'),
+                    ('Logout', '/logout/'),
+                    ('Official Repositories', '/official-repositories/'),
+                    ('User Management', '/users/'),
+                    ('Analytics', '/analytics/'),
+                ):
+                    with self.subTest(label=label):
+                        self.assertContains(response, f'href="{href}">{label}</a>')
+
+    def test_messages_are_rendered_with_consistent_styles(self):
+        request = RequestFactory().get('/')
+        request.session = {}
+        request._messages = FallbackStorage(request)
+        messages.success(request, 'Changes saved.')
+
+        response = home(request)
+
+        self.assertContains(response, 'class="message message-success"')
+        self.assertContains(response, 'Changes saved.')
+
+    @override_settings(DEBUG=False)
+    def test_custom_404_page_is_used(self):
+        response = self.client.get('/missing-page/')
+
+        self.assertEqual(response.status_code, 404)
+        self.assertTemplateUsed(response, '404.html')
+        self.assertContains(response, 'Page not found', status_code=404)
+
+    @override_settings(DEBUG=False)
+    def test_custom_403_and_500_pages(self):
+        request = RequestFactory().get('/')
+        cases = (
+            (permission_denied(request, PermissionDenied()), 403, 'Access denied'),
+            (server_error(request), 500, 'Something went wrong'),
+        )
+
+        for response, status_code, text in cases:
+            with self.subTest(status_code=status_code):
+                self.assertEqual(response.status_code, status_code)
+                self.assertContains(response, text, status_code=status_code)
+
+    def test_custom_error_handlers_are_registered(self):
+        resolver = get_resolver()
+
+        self.assertIs(resolver.resolve_error_handler(403), permission_denied)
+        self.assertIs(resolver.resolve_error_handler(404), page_not_found)
+        self.assertIs(resolver.resolve_error_handler(500), server_error)
+
+    def test_stylesheet_is_discoverable_and_uses_absolute_static_url(self):
+        self.assertEqual(settings.STATIC_URL, '/static/')
+        self.assertIsNotNone(finders.find('core/css/style.css'))
+        self.assertEqual(static('core/css/style.css'), '/static/core/css/style.css')
 
 
 class ApplicationLoggingTests(SimpleTestCase):
