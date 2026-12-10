@@ -16,9 +16,14 @@ Including another URLconf
 """
 from django.contrib import admin
 from django.urls import path
-from django.views.generic.base import RedirectView
+
+from core import views
 
 urlpatterns = [
-    path('', RedirectView.as_view(url='/admin/', permanent=False), name='home'),
+    path('', views.home, name='home'),
     path('admin/', admin.site.urls),
 ]
+
+handler403 = 'core.views.permission_denied'
+handler404 = 'core.views.page_not_found'
+handler500 = 'core.views.server_error'

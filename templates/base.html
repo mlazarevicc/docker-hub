@@ -1,0 +1,49 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}Docker Hub{% endblock %}</title>
+    <link rel="stylesheet" href="{% static 'core/css/style.css' %}">
+</head>
+<body>
+    <header class="site-header">
+        <a class="brand" href="/">Docker Hub</a>
+        <nav aria-label="Main navigation">
+            <ul>
+                {% if user.is_authenticated %}
+                    <li><a href="/explore/">Explore</a></li>
+                    <li><a href="/repositories/">Repositories</a></li>
+                    <li><a href="/profile/">Profile</a></li>
+                    <li><a href="/logout/">Logout</a></li>
+                    {% if user.is_admin_role %}
+                        <li><a href="/official-repositories/">Official Repositories</a></li>
+                        <li><a href="/users/">User Management</a></li>
+                        <li><a href="/analytics/">Analytics</a></li>
+                    {% endif %}
+                {% else %}
+                    <li><a href="/explore/">Explore</a></li>
+                    <li><a href="/login/">Login</a></li>
+                    <li><a href="/register/">Register</a></li>
+                {% endif %}
+            </ul>
+        </nav>
+    </header>
+    <main id="main-content">
+        {% if messages %}
+            <div class="messages" aria-label="Notifications">
+                {% for message in messages %}
+                    <div class="message message-{{ message.tags }}" role="status">
+                        {{ message }}
+                    </div>
+                {% endfor %}
+            </div>
+        {% endif %}
+        {% block content %}{% endblock %}
+    </main>
+    <footer class="site-footer">
+        <p>&copy; Docker Hub</p>
+    </footer>
+</body>
+</html>
