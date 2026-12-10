@@ -173,6 +173,19 @@ while keeping the database volume, run:
 docker compose down
 ```
 
+## Application logs
+
+Application modules use `logging.getLogger(__name__)`. Django writes events
+at INFO level and above to `application.log` in `LOG_DIR`. The default is
+`logs/` relative to the project root. Docker Compose stores `/app/logs`
+in the `app_logs` volume. The file rotates at 5 MiB and keeps up to three
+backups (`application.log.1` through `application.log.3`).
+
+Analytics can read the log as UTF-8 JSON Lines. Each line has an `id` (UUID
+string), `timestamp` (ISO 8601 in UTC), `level`, `logger` and `message`.
+Features should log relevant events and keep credentials, tokens and raw
+request data out of messages.
+
 ## Tests
 
 Run the fast suite without PostgreSQL or Redis:

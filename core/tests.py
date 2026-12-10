@@ -1,10 +1,17 @@
+import json
 import os
+import subprocess
+import sys
+from datetime import datetime, timedelta
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from uuid import UUID
 from urllib.parse import unquote, urlsplit
 
 from django.conf import settings
 from django.core.cache import cache
 from django.db import connection
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 
 
 class SettingsConfigurationTests(TestCase):
@@ -121,3 +128,75 @@ class SettingsConfigurationTests(TestCase):
         cache.set('settings-configuration-test', 'ready', timeout=5)
 
         self.assertEqual(cache.get('settings-configuration-test'), 'ready')
+
+
+class ApplicationLoggingTests(SimpleTestCase):
+    def run_with_logging(self, code, directory):
+        result = subprocess.run(
+            [sys.executable, "-c", "import django; django.setup()\n" + code],
+            cwd=settings.BASE_DIR,
+            env={
+                **os.environ,
+                "DJANGO_SETTINGS_MODULE": "dockerhub.settings_unit",
+                "LOG_DIR": str(directory),
+            },
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_application_events_are_written_as_json_lines(self):
+        with TemporaryDirectory() as temporary:
+            directory = Path(temporary) / "application-logs"
+            self.run_with_logging(
+                r"""
+import logging
+
+logging.getLogger("accounts.views").info("Account created")
+logging.getLogger("repositories.views").warning("Repository action rejected")
+logging.getLogger("analytics.views").error("Log import failed: %s", "example\nerror")
+logging.getLogger("core.views").debug("Ignored")
+""",
+                directory,
+            )
+            lines = (directory / "application.log").read_text(encoding="utf-8").splitlines()
+
+        records = [json.loads(line) for line in lines]
+        self.assertEqual(
+            [(entry["level"], entry["logger"], entry["message"]) for entry in records],
+            [
+                ("INFO", "accounts.views", "Account created"),
+                ("WARNING", "repositories.views", "Repository action rejected"),
+                ("ERROR", "analytics.views", "Log import failed: example\nerror"),
+            ],
+        )
+        for entry in records:
+            self.assertEqual(set(entry), {"id", "timestamp", "level", "logger", "message"})
+            self.assertEqual(UUID(entry["id"]).version, 4)
+            self.assertEqual(datetime.fromisoformat(entry["timestamp"]).utcoffset(), timedelta(0))
+        self.assertEqual(len({entry["id"] for entry in records}), len(records))
+
+    def test_application_log_rotates_and_keeps_three_backups(self):
+        with TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            self.run_with_logging(
+                """
+import logging
+
+logger = logging.getLogger("core")
+handler = logger.handlers[0]
+assert handler.maxBytes == 5 * 1024 * 1024
+handler.maxBytes = 256
+for index in range(6):
+    logger.info("event-%d %s", index, "x" * 100)
+""",
+                directory,
+            )
+            files = sorted(directory.iterdir())
+            self.assertEqual(
+                [file.name for file in files],
+                ["application.log", "application.log.1", "application.log.2", "application.log.3"],
+            )
+            for file, index in zip(files, (5, 4, 3, 2)):
+                entry = json.loads(file.read_text(encoding="utf-8"))
+                self.assertTrue(entry["message"].startswith(f"event-{index} "))

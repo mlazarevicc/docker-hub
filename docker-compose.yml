@@ -14,6 +14,7 @@ services:
       DEBUG: ${DEBUG:-False}
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1}
       UKS_TEST_DB: "OFF"
+      LOG_DIR: /app/logs
       POSTGRES_DB: ${POSTGRES_DB:-dockerhub}
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dockerhub-local-postgres-password}
@@ -26,6 +27,7 @@ services:
       REDIS_CACHE_KEY_PREFIX: ${REDIS_CACHE_KEY_PREFIX:-dockerhub}
     volumes:
       - staticfiles:/app/staticfiles
+      - app_logs:/app/logs
     depends_on:
       db:
         condition: service_healthy
@@ -99,3 +101,4 @@ services:
 volumes:
   postgres_data:
   staticfiles:
+  app_logs:
