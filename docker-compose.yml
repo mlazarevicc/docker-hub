@@ -7,6 +7,7 @@ services:
       - >-
         python wait_for_postgres.py &&
         python manage.py migrate --noinput &&
+        python manage.py bootstrap_superadmin &&
         python manage.py collectstatic --noinput --clear &&
         exec gunicorn dockerhub.wsgi:application --bind 0.0.0.0:8000
     environment:
@@ -15,6 +16,7 @@ services:
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:-localhost,127.0.0.1}
       UKS_TEST_DB: "OFF"
       LOG_DIR: /app/logs
+      SUPERADMIN_PASSWORD_FILE: ${SUPERADMIN_PASSWORD_FILE:-/run/superadmin-password/superadmin-password.txt}
       POSTGRES_DB: ${POSTGRES_DB:-dockerhub}
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dockerhub-local-postgres-password}
@@ -28,6 +30,7 @@ services:
     volumes:
       - staticfiles:/app/staticfiles
       - app_logs:/app/logs
+      - ./passwords:/run/superadmin-password
     depends_on:
       db:
         condition: service_healthy

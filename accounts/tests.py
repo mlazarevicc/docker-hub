@@ -1,6 +1,14 @@
+import os
+import stat
+import tempfile
+from io import StringIO
+from pathlib import Path
+from unittest.mock import patch
+
 from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
+from django.core.management import call_command
 from django.db import IntegrityError, transaction
 from django.test import TestCase
 
@@ -67,3 +75,46 @@ class UserTests(TestCase):
     def test_custom_user_is_registered_in_admin(self):
         self.assertIs(get_user_model(), User)
         self.assertTrue(admin.site.is_registered(User))
+
+
+class BootstrapSuperadminCommandTests(TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp_dir.cleanup)
+        self.password_file = Path(self.temp_dir.name) / "superadmin-password.txt"
+        self.environment = patch.dict(
+            os.environ, {"SUPERADMIN_PASSWORD_FILE": str(self.password_file)}
+        )
+        self.environment.start()
+        self.addCleanup(self.environment.stop)
+
+    def test_creates_superadmin_with_password_file_and_required_flag(self):
+        output = StringIO()
+
+        call_command("bootstrap_superadmin", stdout=output)
+
+        user = User.objects.get(username=BOOTSTRAP_USERNAME)
+        password = self.password_file.read_text(encoding="utf-8").rstrip("\r\n")
+        self.assertTrue(user.is_superadmin_role)
+        self.assertTrue(user.is_staff)
+        self.assertTrue(user.is_superuser)
+        self.assertTrue(user.must_change_password)
+        self.assertTrue(user.check_password(password))
+        self.assertNotIn(password, output.getvalue())
+        if os.name != "nt":
+            self.assertEqual(stat.S_IMODE(self.password_file.stat().st_mode), 0o600)
+
+    def test_repeated_invocation_does_not_create_another_account_or_overwrite_file(self):
+        call_command("bootstrap_superadmin")
+        original_file_contents = self.password_file.read_bytes()
+        user = User.objects.get(username=BOOTSTRAP_USERNAME)
+        original_password_hash = user.password
+        output = StringIO()
+
+        call_command("bootstrap_superadmin", stdout=output)
+
+        self.assertEqual(User.objects.filter(role=UserRole.SUPER_ADMIN).count(), 1)
+        self.assertEqual(self.password_file.read_bytes(), original_file_contents)
+        user.refresh_from_db()
+        self.assertEqual(user.password, original_password_hash)
+        self.assertIn("already exists", output.getvalue())
