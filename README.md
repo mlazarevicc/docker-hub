@@ -72,6 +72,19 @@ manually starting the development server:
 python manage.py migrate
 ```
 
+Create the initial super administrator after migrating the database:
+
+```powershell
+python manage.py bootstrap_superadmin
+```
+
+The generated password is saved to `passwords/superadmin-password.txt` by
+default. Set `SUPERADMIN_PASSWORD_FILE` to change this path. The file is created
+only when the `superadmin` account is first created and is not logged or
+replaced on later runs. Keep the password file private; the account is marked
+to require a password change, but password-change enforcement is not part of
+this setup task.
+
 Start the development server after database setup and migrations:
 
 ```powershell
@@ -142,8 +155,27 @@ the app on the private Compose network.
 
 The Compose setup waits for healthy PostgreSQL and Redis services. The web
 container also retries the PostgreSQL connection, applies Django migrations,
-refreshes collected static files, and starts Gunicorn. No manual migration
-step is needed for this stack.
+creates the initial super administrator, refreshes collected static files, and
+starts Gunicorn. No manual migration or account-creation step is needed for
+this stack.
+
+On first startup, Compose generates the super administrator's random password
+and writes it to `passwords/superadmin-password.txt` on the host. The host
+directory is mounted at `/run/superadmin-password` in the web container; the
+container-side file path defaults to
+`/run/superadmin-password/superadmin-password.txt`. Override
+`SUPERADMIN_PASSWORD_FILE` in `.env` to select a different file path inside
+that mounted directory. Ensure the host `passwords/` directory is writable by
+the container's `appuser` (UID 10001). To retrieve the credential, read the
+host file or run:
+
+```powershell
+docker compose exec web cat /run/superadmin-password/superadmin-password.txt
+```
+
+The password is written only once. Restarting Compose does not create another
+bootstrap account or replace the password file. The file is excluded from Git
+and the Docker build context.
 
 On a clean checkout, Compose supplies local-development defaults, including a
 development-only `SECRET_KEY` and PostgreSQL password. They are not suitable
