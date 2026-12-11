@@ -4,6 +4,8 @@ docs
 .env
 .venv
 venv
+passwords
+password.txt
 staticfiles
 media
 __pycache__
