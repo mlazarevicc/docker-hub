@@ -143,6 +143,15 @@ class SettingsConfigurationTests(TestCase):
 
 
 class CorePageTests(TestCase):
+    def assertLogoutForm(self, response):
+        # Logout changes state, so it is a CSRF-protected POST form, not a link.
+        self.assertContains(
+            response, '<form class="nav-form" method="post" action="/logout/">'
+        )
+        self.assertContains(response, 'name="csrfmiddlewaretoken"')
+        self.assertContains(response, '>Logout</button>')
+        self.assertNotContains(response, 'href="/logout/"')
+
     def test_anonymous_navigation(self):
         response = self.client.get('/')
 
@@ -153,6 +162,7 @@ class CorePageTests(TestCase):
         ):
             with self.subTest(label=label):
                 self.assertContains(response, f'href="{href}">{label}</a>')
+        self.assertNotContains(response, 'action="/logout/"')
         self.assertNotContains(response, 'User Management')
 
     def test_regular_user_navigation(self):
@@ -167,10 +177,10 @@ class CorePageTests(TestCase):
             ('Explore', '/explore/'),
             ('Repositories', '/repositories/'),
             ('Profile', '/profile/'),
-            ('Logout', '/logout/'),
         ):
             with self.subTest(label=label):
                 self.assertContains(response, f'href="{href}">{label}</a>')
+        self.assertLogoutForm(response)
         self.assertNotContains(response, 'href="/login/"')
         self.assertNotContains(response, 'Official Repositories')
 
@@ -194,13 +204,13 @@ class CorePageTests(TestCase):
                     ('Explore', '/explore/'),
                     ('Repositories', '/repositories/'),
                     ('Profile', '/profile/'),
-                    ('Logout', '/logout/'),
                     ('Official Repositories', '/official-repositories/'),
                     ('User Management', '/users/'),
                     ('Analytics', '/analytics/'),
                 ):
                     with self.subTest(label=label):
                         self.assertContains(response, f'href="{href}">{label}</a>')
+                self.assertLogoutForm(response)
 
     def test_messages_are_rendered_with_consistent_styles(self):
         request = RequestFactory().get('/')
