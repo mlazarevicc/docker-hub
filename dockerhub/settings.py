@@ -81,6 +81,12 @@ MIDDLEWARE = [
 
 AUTH_USER_MODEL = 'accounts.User'
 
+# Anonymous users who open a protected page are sent to the login page, and
+# both login and logout end on the home page unless a safe ``next`` is given.
+LOGIN_URL = 'accounts:login'
+LOGIN_REDIRECT_URL = 'home'
+LOGOUT_REDIRECT_URL = 'home'
+
 ROOT_URLCONF = 'dockerhub.urls'
 
 TEMPLATES = [

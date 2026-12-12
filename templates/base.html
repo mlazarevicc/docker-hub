@@ -16,7 +16,12 @@
                     <li><a href="/explore/">Explore</a></li>
                     <li><a href="/repositories/">Repositories</a></li>
                     <li><a href="/profile/">Profile</a></li>
-                    <li><a href="/logout/">Logout</a></li>
+                    <li>
+                        <form class="nav-form" method="post" action="{% url 'accounts:logout' %}">
+                            {% csrf_token %}
+                            <button class="nav-button" type="submit">Logout</button>
+                        </form>
+                    </li>
                     {% if user.is_admin_role %}
                         <li><a href="/official-repositories/">Official Repositories</a></li>
                         <li><a href="/users/">User Management</a></li>
@@ -24,7 +29,7 @@
                     {% endif %}
                 {% else %}
                     <li><a href="/explore/">Explore</a></li>
-                    <li><a href="/login/">Login</a></li>
+                    <li><a href="{% url 'accounts:login' %}">Login</a></li>
                     <li><a href="/register/">Register</a></li>
                 {% endif %}
             </ul>
