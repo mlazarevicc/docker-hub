@@ -6,11 +6,16 @@ from pathlib import Path
 from unittest.mock import patch
 
 from django.contrib import admin
-from django.contrib.auth import get_user_model
+from django.contrib.auth import SESSION_KEY, get_user_model
+from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.core.management import call_command
 from django.db import IntegrityError, transaction
-from django.test import TestCase
+from django.http import HttpResponse
+from django.test import Client, TestCase, override_settings
+from django.urls import include, path
+
+from core.views import home
 
 from .models import BOOTSTRAP_USERNAME, PublisherBadge, User, UserRole
 
@@ -118,3 +123,242 @@ class BootstrapSuperadminCommandTests(TestCase):
         user.refresh_from_db()
         self.assertEqual(user.password, original_password_hash)
         self.assertIn("already exists", output.getvalue())
+
+
+@login_required
+def protected_page(request):
+    return HttpResponse("protected content")
+
+
+# URLconf used by the login tests: the real accounts routes plus one page that
+# requires authentication, because no protected page exists in the app yet.
+urlpatterns = [
+    path("", home, name="home"),
+    path("", include("accounts.urls")),
+    path("protected/", protected_page, name="protected"),
+]
+
+PASSWORD = "example-password-123"
+GENERIC_LOGIN_ERROR = "Invalid username or password."
+
+
+def is_logged_in(client):
+    return SESSION_KEY in client.session
+
+
+@override_settings(ROOT_URLCONF="accounts.tests")
+class LoginTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = User.objects.create_user(username="login-user", password=PASSWORD)
+
+    def post_login(self, username="login-user", password=PASSWORD, query="", **extra):
+        return self.client.post(
+            f"/login/{query}",
+            {"username": username, "password": password, **extra},
+        )
+
+    def test_login_page_renders_form_for_anonymous_user(self):
+        response = self.client.get("/login/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "accounts/login.html")
+        self.assertContains(response, 'name="username"')
+        self.assertContains(response, 'name="password"')
+        self.assertContains(response, "csrfmiddlewaretoken")
+
+    def test_successful_login_redirects_home(self):
+        response = self.post_login()
+
+        self.assertRedirects(response, "/", fetch_redirect_response=False)
+        self.assertTrue(is_logged_in(self.client))
+        self.assertEqual(self.client.session[SESSION_KEY], str(self.user.pk))
+
+    def test_login_redirects_to_requested_page_in_query_string(self):
+        response = self.post_login(query="?next=/protected/")
+
+        self.assertRedirects(response, "/protected/", fetch_redirect_response=False)
+        self.assertTrue(is_logged_in(self.client))
+
+    def test_login_redirects_to_requested_page_in_hidden_field(self):
+        page = self.client.get("/login/?next=/protected/")
+        self.assertContains(page, '<input type="hidden" name="next" value="/protected/">')
+
+        response = self.post_login(next="/protected/")
+
+        self.assertRedirects(response, "/protected/", fetch_redirect_response=False)
+
+    def test_wrong_password_shows_generic_error(self):
+        response = self.post_login(password="wrong-password")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, GENERIC_LOGIN_ERROR)
+        self.assertFalse(is_logged_in(self.client))
+
+    def test_error_does_not_reveal_whether_username_exists(self):
+        wrong_password = self.post_login(password="wrong-password")
+        unknown_user = self.post_login(username="nobody-here", password="wrong-password")
+
+        self.assertEqual(wrong_password.status_code, unknown_user.status_code)
+        self.assertEqual(
+            wrong_password.context["form"].non_field_errors(),
+            unknown_user.context["form"].non_field_errors(),
+        )
+        self.assertContains(unknown_user, GENERIC_LOGIN_ERROR)
+        self.assertNotContains(unknown_user, "does not exist")
+        self.assertFalse(is_logged_in(self.client))
+
+    def test_inactive_user_gets_the_same_generic_error(self):
+        User.objects.create_user(username="inactive-user", password=PASSWORD, is_active=False)
+
+        response = self.post_login(username="inactive-user")
+
+        self.assertContains(response, GENERIC_LOGIN_ERROR)
+        self.assertFalse(is_logged_in(self.client))
+
+    def test_empty_fields_are_rejected(self):
+        response = self.client.post("/login/", {"username": "", "password": ""})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "This field is required.")
+        self.assertFalse(is_logged_in(self.client))
+
+    def test_external_next_urls_are_ignored(self):
+        for target in (
+            "https://evil.example/",
+            "http://evil.example/steal",
+            "//evil.example/",
+            "javascript:alert(1)",
+            "https:evil.example",
+        ):
+            for place in ("query", "field"):
+                with self.subTest(target=target, place=place):
+                    client = Client()
+                    if place == "query":
+                        response = client.post(
+                            "/login/", {"username": "login-user", "password": PASSWORD},
+                            QUERY_STRING=f"next={target}",
+                        )
+                    else:
+                        response = client.post(
+                            "/login/",
+                            {"username": "login-user", "password": PASSWORD, "next": target},
+                        )
+
+                    self.assertRedirects(response, "/", fetch_redirect_response=False)
+                    self.assertTrue(is_logged_in(client))
+
+    def test_login_page_does_not_echo_unsafe_next_into_a_redirect(self):
+        response = self.client.get("/login/", {"next": "https://evil.example/"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, 'value="https://evil.example/"')
+
+    def test_authenticated_user_is_redirected_away_from_login_page(self):
+        self.client.force_login(self.user)
+
+        response = self.client.get("/login/")
+
+        self.assertRedirects(response, "/", fetch_redirect_response=False)
+
+    def test_authenticated_user_with_external_next_is_sent_home(self):
+        self.client.force_login(self.user)
+
+        response = self.client.get("/login/", {"next": "https://evil.example/"})
+
+        self.assertRedirects(response, "/", fetch_redirect_response=False)
+
+    def test_protected_page_redirects_anonymous_user_to_login(self):
+        response = self.client.get("/protected/")
+
+        self.assertRedirects(
+            response, "/login/?next=/protected/", fetch_redirect_response=False
+        )
+
+    def test_login_after_protected_page_returns_to_it(self):
+        login_url = self.client.get("/protected/")["Location"]
+
+        response = self.client.post(
+            login_url, {"username": "login-user", "password": PASSWORD}, follow=True
+        )
+
+        self.assertEqual(response.redirect_chain[-1][0], "/protected/")
+        self.assertContains(response, "protected content")
+
+    def test_logged_in_user_can_open_protected_page(self):
+        self.client.force_login(self.user)
+
+        self.assertContains(self.client.get("/protected/"), "protected content")
+
+    def test_login_is_csrf_protected(self):
+        client = Client(enforce_csrf_checks=True)
+
+        response = client.post("/login/", {"username": "login-user", "password": PASSWORD})
+
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(is_logged_in(client))
+
+
+@override_settings(ROOT_URLCONF="accounts.tests")
+class LogoutTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = User.objects.create_user(username="logout-user", password=PASSWORD)
+
+    def test_logout_with_post_ends_session_and_redirects_home(self):
+        self.client.force_login(self.user)
+
+        response = self.client.post("/logout/")
+
+        self.assertRedirects(response, "/", fetch_redirect_response=False)
+        self.assertFalse(is_logged_in(self.client))
+        self.assertRedirects(
+            self.client.get("/protected/"),
+            "/login/?next=/protected/",
+            fetch_redirect_response=False,
+        )
+
+    def test_logout_with_get_is_not_allowed_and_keeps_the_session(self):
+        self.client.force_login(self.user)
+
+        response = self.client.get("/logout/")
+
+        self.assertEqual(response.status_code, 405)
+        self.assertTrue(is_logged_in(self.client))
+
+    def test_logout_is_csrf_protected(self):
+        client = Client(enforce_csrf_checks=True)
+        client.force_login(self.user)
+
+        response = client.post("/logout/")
+
+        self.assertEqual(response.status_code, 403)
+        self.assertTrue(is_logged_in(client))
+
+    def test_logout_as_anonymous_user_redirects_home(self):
+        response = self.client.post("/logout/")
+
+        self.assertRedirects(response, "/", fetch_redirect_response=False)
+
+    def test_login_then_logout_round_trip(self):
+        self.client.post("/login/", {"username": "logout-user", "password": PASSWORD})
+        self.assertTrue(is_logged_in(self.client))
+
+        self.client.post("/logout/")
+
+        self.assertFalse(is_logged_in(self.client))
+        self.assertContains(self.client.get("/"), 'href="/login/">Login</a>')
+
+
+class AuthSettingsTests(TestCase):
+    def test_real_routes_resolve_to_the_expected_urls(self):
+        from django.urls import reverse
+
+        self.assertEqual(reverse("accounts:login"), "/login/")
+        self.assertEqual(reverse("accounts:logout"), "/logout/")
+
+    def test_login_page_is_served_by_the_real_urlconf(self):
+        response = self.client.get("/login/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "accounts/login.html")
