@@ -187,6 +187,17 @@ main {
     font-weight: 600;
 }
 
+.field .helptext {
+    color: #526579;
+    font-size: 0.875rem;
+    line-height: 1.4;
+}
+
+.field .helptext ul {
+    margin: 0.35rem 0 0;
+    padding-left: 1.25rem;
+}
+
 .field input {
     padding: 0.6rem 0.75rem;
     border: 1px solid #9fb3c8;

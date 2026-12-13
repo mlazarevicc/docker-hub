@@ -130,12 +130,19 @@ def protected_page(request):
     return HttpResponse("protected content")
 
 
+def static_asset(request, asset_path):
+    return HttpResponse("static content")
+
+
 # URLconf used by the login tests: the real accounts routes plus one page that
 # requires authentication, because no protected page exists in the app yet.
 urlpatterns = [
     path("", home, name="home"),
     path("", include("accounts.urls")),
     path("protected/", protected_page, name="protected"),
+    path("api/token/", protected_page, name="token_issuance"),
+    path("static/<path:asset_path>", static_asset, name="static_asset"),
+    path("admin/", admin.site.urls),
 ]
 
 PASSWORD = "example-password-123"
@@ -350,12 +357,164 @@ class LogoutTests(TestCase):
         self.assertContains(self.client.get("/"), 'href="/login/">Login</a>')
 
 
+@override_settings(ROOT_URLCONF="accounts.tests")
+class FirstLoginPasswordChangeIntegrationTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = User.objects.create_superuser(
+            username=BOOTSTRAP_USERNAME,
+            password=PASSWORD,
+            role=UserRole.SUPER_ADMIN,
+            must_change_password=True,
+        )
+
+    def test_superadmin_is_redirected_from_every_non_exempt_page(self):
+        self.client.force_login(self.user)
+
+        for path in ("/", "/protected/", "/api/token/", "/admin/", "/login/"):
+            with self.subTest(path=path):
+                response = self.client.get(path)
+
+                self.assertRedirects(
+                    response,
+                    "/change-password/",
+                    fetch_redirect_response=False,
+                )
+
+    def test_change_password_and_logout_remain_accessible(self):
+        self.client.force_login(self.user)
+
+        response = self.client.get("/change-password/")
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'name="old_password"')
+        self.assertContains(response, 'name="new_password1"')
+        self.assertContains(response, 'name="new_password2"')
+
+        response = self.client.post("/logout/")
+        self.assertRedirects(response, "/", fetch_redirect_response=False)
+        self.assertFalse(is_logged_in(self.client))
+
+    def test_static_assets_remain_accessible(self):
+        self.client.force_login(self.user)
+
+        response = self.client.get("/static/core/css/style.css")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "static content")
+
+    def test_current_password_and_two_new_password_entries_are_required(self):
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            "/change-password/",
+            {
+                "new_password1": "Another-Secure-Password-987!",
+                "new_password2": "Another-Secure-Password-987!",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFormError(
+            response.context["form"],
+            "old_password",
+            "This field is required.",
+        )
+
+        response = self.client.post(
+            "/change-password/",
+            {
+                "old_password": PASSWORD,
+                "new_password1": "Another-Secure-Password-987!",
+            },
+        )
+        self.assertFormError(
+            response.context["form"],
+            "new_password2",
+            "This field is required.",
+        )
+
+    def test_current_password_must_be_correct_and_new_passwords_must_match(self):
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            "/change-password/",
+            {
+                "old_password": "wrong-current-password",
+                "new_password1": "Another-Secure-Password-987!",
+                "new_password2": "Another-Secure-Password-987!",
+            },
+        )
+        self.assertFormError(
+            response.context["form"],
+            "old_password",
+            "Your old password was entered incorrectly. Please enter it again.",
+        )
+
+        response = self.client.post(
+            "/change-password/",
+            {
+                "old_password": PASSWORD,
+                "new_password1": "Another-Secure-Password-987!",
+                "new_password2": "Different-Secure-Password-876!",
+            },
+        )
+        self.assertFormError(
+            response.context["form"],
+            "new_password2",
+            "The two password fields didn’t match.",
+        )
+
+    def test_django_password_validators_and_same_password_restriction_apply(self):
+        self.client.force_login(self.user)
+
+        invalid_passwords = (
+            (PASSWORD, "new_password1"),
+            ("123", "new_password2"),
+            ("password", "new_password2"),
+        )
+        for new_password, error_field in invalid_passwords:
+            with self.subTest(new_password=new_password):
+                response = self.client.post(
+                    "/change-password/",
+                    {
+                        "old_password": PASSWORD,
+                        "new_password1": new_password,
+                        "new_password2": new_password,
+                    },
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertTrue(response.context["form"].has_error(error_field))
+                self.assertTrue(is_logged_in(self.client))
+
+    def test_successful_change_clears_flag_preserves_session_and_grants_access(self):
+        self.client.force_login(self.user)
+        new_password = "Another-Secure-Password-987!"
+
+        response = self.client.post(
+            "/change-password/",
+            {
+                "old_password": PASSWORD,
+                "new_password1": new_password,
+                "new_password2": new_password,
+            },
+        )
+
+        self.assertRedirects(response, "/", fetch_redirect_response=False)
+        self.assertTrue(is_logged_in(self.client))
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.must_change_password)
+        self.assertFalse(self.user.check_password(PASSWORD))
+        self.assertTrue(self.user.check_password(new_password))
+        self.assertContains(self.client.get("/protected/"), "protected content")
+
+
 class AuthSettingsTests(TestCase):
     def test_real_routes_resolve_to_the_expected_urls(self):
         from django.urls import reverse
 
         self.assertEqual(reverse("accounts:login"), "/login/")
         self.assertEqual(reverse("accounts:logout"), "/logout/")
+        self.assertEqual(reverse("accounts:password_change"), "/change-password/")
 
     def test_login_page_is_served_by_the_real_urlconf(self):
         response = self.client.get("/login/")
