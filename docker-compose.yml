@@ -27,6 +27,7 @@ services:
       REDIS_DB: ${REDIS_DB:-0}
       REDIS_PASSWORD: ${REDIS_PASSWORD:-}
       REDIS_CACHE_KEY_PREFIX: ${REDIS_CACHE_KEY_PREFIX:-dockerhub}
+      ELASTICSEARCH_URL: ${ELASTICSEARCH_URL:-http://elasticsearch:9200}
     volumes:
       - staticfiles:/app/staticfiles
       - app_logs:/app/logs
@@ -35,6 +36,8 @@ services:
       db:
         condition: service_healthy
       redis:
+        condition: service_healthy
+      elasticsearch:
         condition: service_healthy
     healthcheck:
       test:
@@ -90,6 +93,23 @@ services:
       retries: 10
       start_period: 5s
 
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.19.0
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: "-Xms512m -Xmx512m"
+    volumes:
+      - elasticsearch_data:/usr/share/elasticsearch/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - curl -fsS http://localhost:9200/_cluster/health >/dev/null || exit 1
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+
   nginx:
     image: nginx:stable-alpine
     ports:
@@ -102,6 +122,7 @@ services:
         condition: service_healthy
 
 volumes:
+  elasticsearch_data:
   postgres_data:
   staticfiles:
   app_logs:

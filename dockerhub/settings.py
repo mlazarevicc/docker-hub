@@ -87,6 +87,10 @@ AUTH_USER_MODEL = 'accounts.User'
 LOGIN_URL = 'accounts:login'
 LOGIN_REDIRECT_URL = 'home'
 LOGOUT_REDIRECT_URL = 'home'
+ELASTICSEARCH_URL = os.environ.get(
+    'ELASTICSEARCH_URL',
+    'http://127.0.0.1:9200',
+)
 
 ROOT_URLCONF = 'dockerhub.urls'
 
