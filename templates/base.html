@@ -18,18 +18,18 @@
                     {% if not user.is_admin_role %}
                         <li><a href="{% url 'repositories:create' %}">Create repository</a></li>
                     {% endif %}
-                    <li><a href="/profile/">Profile</a></li>
+                    <li><a href="{% url 'accounts:profile' %}">Profile</a></li>
+                    {% if user.is_admin_role %}
+                        <li><a href="/official-repositories/">Official Repositories</a></li>
+                        <li><a href="/users/">User Management</a></li>
+                        <li><a href="/analytics/">Analytics</a></li>
+                    {% endif %}
                     <li>
                         <form class="nav-form" method="post" action="{% url 'accounts:logout' %}">
                             {% csrf_token %}
                             <button class="nav-button" type="submit">Logout</button>
                         </form>
                     </li>
-                    {% if user.is_admin_role %}
-                        <li><a href="/official-repositories/">Official Repositories</a></li>
-                        <li><a href="/users/">User Management</a></li>
-                        <li><a href="/analytics/">Analytics</a></li>
-                    {% endif %}
                 {% else %}
                     <li><a href="/explore/">Explore</a></li>
                     <li><a href="{% url 'accounts:login' %}">Login</a></li>

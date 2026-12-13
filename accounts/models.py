@@ -2,6 +2,7 @@ from django.contrib.auth.models import AbstractUser, UserManager as DjangoUserMa
 from django.core.exceptions import ValidationError
 from django.core.validators import RegexValidator
 from django.db import models
+from django.db.models.functions import Lower
 
 
 BOOTSTRAP_USERNAME = "superadmin"
@@ -55,6 +56,10 @@ class User(AbstractUser):
 
     class Meta:
         constraints = [
+            models.UniqueConstraint(
+                Lower("email"),
+                name="accounts_user_email_ci_unique",
+            ),
             models.CheckConstraint(
                 condition=models.Q(username__regex=USERNAME_PATTERN),
                 name="accounts_user_valid_username",

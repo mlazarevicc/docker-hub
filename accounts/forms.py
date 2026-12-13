@@ -9,6 +9,19 @@ from django.core.exceptions import ValidationError
 from .models import User, UserRole
 
 
+EMAIL_ALREADY_EXISTS_ERROR = "An account with this email address already exists."
+
+
+def _validate_unique_email(email, instance=None):
+    email = email.strip()
+    existing_users = User.objects.filter(email__iexact=email)
+    if instance is not None and instance.pk is not None:
+        existing_users = existing_users.exclude(pk=instance.pk)
+    if existing_users.exists():
+        raise ValidationError(EMAIL_ALREADY_EXISTS_ERROR)
+    return email
+
+
 class LoginForm(AuthenticationForm):
     """Username/password login form with one generic failure message.
 
@@ -30,10 +43,7 @@ class RegistrationForm(UserCreationForm):
         fields = ("username", "email")
 
     def clean_email(self):
-        email = self.cleaned_data["email"].strip()
-        if User.objects.filter(email__iexact=email).exists():
-            raise ValidationError("An account with this email address already exists.")
-        return email
+        return _validate_unique_email(self.cleaned_data["email"])
 
     def save(self, commit=True):
         user = super().save(commit=False)
@@ -42,6 +52,17 @@ class RegistrationForm(UserCreationForm):
         if commit:
             user.save()
         return user
+
+
+class UserProfileForm(forms.ModelForm):
+    email = forms.EmailField(max_length=254)
+
+    class Meta:
+        model = User
+        fields = ("email",)
+
+    def clean_email(self):
+        return _validate_unique_email(self.cleaned_data["email"], self.instance)
       
 class PasswordChangeForm(DjangoPasswordChangeForm):
     def save(self, commit=True):

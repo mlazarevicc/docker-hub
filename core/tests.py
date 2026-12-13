@@ -152,6 +152,12 @@ class CorePageTests(TestCase):
         self.assertContains(response, '>Logout</button>')
         self.assertNotContains(response, 'href="/logout/"')
 
+    def assertLogoutIsLast(self, response):
+        html = response.content.decode()
+        logout_position = html.index('>Logout</button>')
+        navigation_end = html.index('</ul>', logout_position)
+        self.assertNotIn('<li>', html[logout_position:navigation_end])
+
     def test_anonymous_navigation(self):
         response = self.client.get('/')
 
@@ -181,6 +187,7 @@ class CorePageTests(TestCase):
             with self.subTest(label=label):
                 self.assertContains(response, f'href="{href}">{label}</a>')
         self.assertLogoutForm(response)
+        self.assertLogoutIsLast(response)
         self.assertNotContains(response, 'href="/login/"')
         self.assertNotContains(response, 'Official Repositories')
 
@@ -211,6 +218,7 @@ class CorePageTests(TestCase):
                     with self.subTest(label=label):
                         self.assertContains(response, f'href="{href}">{label}</a>')
                 self.assertLogoutForm(response)
+                self.assertLogoutIsLast(response)
 
     def test_messages_are_rendered_with_consistent_styles(self):
         request = RequestFactory().get('/')

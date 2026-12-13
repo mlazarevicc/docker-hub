@@ -1,10 +1,19 @@
 from django.contrib import messages
+from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.views import LoginView, LogoutView, PasswordChangeView
+from django.db import IntegrityError, transaction
 from django.shortcuts import redirect
 from django.urls import reverse_lazy
-from django.views.generic import CreateView
+from django.views.generic import CreateView, UpdateView
 
-from .forms import LoginForm, PasswordChangeForm, RegistrationForm
+from .forms import (
+    EMAIL_ALREADY_EXISTS_ERROR,
+    LoginForm,
+    PasswordChangeForm,
+    RegistrationForm,
+    UserProfileForm,
+)
+from .models import User
 
 
 class UserLoginView(LoginView):
@@ -36,6 +45,33 @@ class UserRegistrationView(CreateView):
             "Your account has been created. You can now log in.",
         )
         return response
+
+
+class UserProfileView(LoginRequiredMixin, UpdateView):
+    form_class = UserProfileForm
+    template_name = "accounts/profile.html"
+    success_url = reverse_lazy("accounts:profile")
+
+    def get_object(self, queryset=None):
+        return self.request.user
+
+    def form_valid(self, form):
+        try:
+            with transaction.atomic():
+                return super().form_valid(form)
+        except IntegrityError:
+            email = form.cleaned_data["email"]
+            if (
+                User.objects.filter(email__iexact=email)
+                .exclude(pk=self.request.user.pk)
+                .exists()
+            ):
+                form.add_error(
+                    "email",
+                    EMAIL_ALREADY_EXISTS_ERROR,
+                )
+                return self.form_invalid(form)
+            raise
 
 
 class RequiredPasswordChangeView(PasswordChangeView):
