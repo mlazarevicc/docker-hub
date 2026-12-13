@@ -54,6 +54,27 @@ class RegistrationForm(UserCreationForm):
         return user
 
 
+class AdministratorCreationForm(UserCreationForm):
+    email = forms.EmailField(max_length=254)
+
+    class Meta(UserCreationForm.Meta):
+        model = User
+        fields = ("username", "email")
+
+    def clean_email(self):
+        return _validate_unique_email(self.cleaned_data["email"])
+
+    def save(self, commit=True):
+        user = super().save(commit=False)
+        user.email = self.cleaned_data["email"]
+        user.role = UserRole.ADMIN
+        user.badge = None
+        user.must_change_password = True
+        if commit:
+            user.save()
+        return user
+
+
 class UserProfileForm(forms.ModelForm):
     email = forms.EmailField(max_length=254)
 

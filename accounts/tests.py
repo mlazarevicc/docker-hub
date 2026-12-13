@@ -17,7 +17,7 @@ from django.urls import include, path
 
 from core.views import home
 
-from .forms import RegistrationForm, UserProfileForm
+from .forms import AdministratorCreationForm, RegistrationForm, UserProfileForm
 from .models import BOOTSTRAP_USERNAME, PublisherBadge, User, UserRole
 
 
@@ -235,6 +235,61 @@ class UserProfileFormTests(TestCase):
         )
         self.assertTrue(unchanged_case.is_valid(), unchanged_case.errors)
         self.assertEqual(other_user.email, "taken@example.com")
+
+
+class AdministratorCreationFormTests(TestCase):
+    def valid_data(self, **overrides):
+        return {
+            "username": "new-admin",
+            "email": "new-admin@example.com",
+            "password1": "Correct-Horse-Battery-987!",
+            "password2": "Correct-Horse-Battery-987!",
+            **overrides,
+        }
+
+    def test_creates_admin_with_required_password_change_and_no_privilege_fields(self):
+        form = AdministratorCreationForm(
+            self.valid_data(
+                role=UserRole.SUPER_ADMIN,
+                must_change_password=False,
+            )
+        )
+
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertNotIn("role", form.fields)
+        self.assertNotIn("must_change_password", form.fields)
+        administrator = form.save()
+
+        self.assertEqual(administrator.role, UserRole.ADMIN)
+        self.assertTrue(administrator.must_change_password)
+        self.assertIsNone(administrator.badge)
+        self.assertTrue(
+            administrator.check_password("Correct-Horse-Battery-987!")
+        )
+
+    def test_username_email_and_password_are_validated(self):
+        User.objects.create_user(
+            username="existing-admin",
+            email="existing@example.com",
+            password=PASSWORD,
+            role=UserRole.ADMIN,
+        )
+
+        for data, field in (
+            (self.valid_data(username="Invalid_User"), "username"),
+            (self.valid_data(username="existing-admin"), "username"),
+            (self.valid_data(email="EXISTING@example.com"), "email"),
+            (self.valid_data(email="not-an-email"), "email"),
+            (self.valid_data(password1="weak", password2="weak"), "password2"),
+            (
+                self.valid_data(password2="Different-Horse-Battery-987!"),
+                "password2",
+            ),
+        ):
+            with self.subTest(field=field, data=data):
+                form = AdministratorCreationForm(data)
+                self.assertFalse(form.is_valid())
+                self.assertIn(field, form.errors)
 
 
 class BootstrapSuperadminCommandTests(TestCase):
@@ -683,6 +738,132 @@ class UserProfileIntegrationTests(TestCase):
         self.assertEqual(self.user.badge, PublisherBadge.VERIFIED_PUBLISHER)
         self.assertEqual(self.user.first_name, "Profile")
         self.assertEqual(self.user.last_name, "Owner")
+
+
+@override_settings(ROOT_URLCONF="accounts.tests")
+class AdministratorManagementIntegrationTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = User.objects.create_user(
+            username="administrator-page-user",
+            email="user@example.com",
+            password=PASSWORD,
+        )
+        cls.admin = User.objects.create_user(
+            username="listed-admin",
+            email="admin@example.com",
+            password=PASSWORD,
+            role=UserRole.ADMIN,
+        )
+        cls.superadmin = User.objects.create_superuser(
+            username="administrator-page-superadmin",
+            email="superadmin@example.com",
+            password=PASSWORD,
+            role=UserRole.SUPER_ADMIN,
+            must_change_password=False,
+        )
+
+    def valid_data(self, **overrides):
+        return {
+            "username": "created-admin",
+            "email": "created-admin@example.com",
+            "password1": "Correct-Horse-Battery-987!",
+            "password2": "Correct-Horse-Battery-987!",
+            **overrides,
+        }
+
+    def test_anonymous_users_are_redirected_for_get_and_post(self):
+        get_response = self.client.get("/administrators/")
+        post_response = self.client.post(
+            "/administrators/", self.valid_data()
+        )
+
+        self.assertRedirects(
+            get_response,
+            "/login/?next=/administrators/",
+            fetch_redirect_response=False,
+        )
+        self.assertRedirects(
+            post_response,
+            "/login/?next=/administrators/",
+            fetch_redirect_response=False,
+        )
+        self.assertFalse(User.objects.filter(username="created-admin").exists())
+
+    def test_regular_users_and_admins_cannot_get_or_post(self):
+        for account in (self.user, self.admin):
+            with self.subTest(role=account.role):
+                self.client.force_login(account)
+                get_response = self.client.get("/administrators/")
+                post_response = self.client.post(
+                    "/administrators/", self.valid_data()
+                )
+
+                self.assertEqual(get_response.status_code, 403)
+                self.assertEqual(post_response.status_code, 403)
+                self.assertFalse(
+                    User.objects.filter(username="created-admin").exists()
+                )
+
+    def test_superadmin_sees_administrator_list(self):
+        self.client.force_login(self.superadmin)
+
+        response = self.client.get("/administrators/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(
+            response, "accounts/administrator_management.html"
+        )
+        self.assertContains(response, "listed-admin")
+        self.assertContains(response, "admin@example.com")
+        self.assertNotContains(response, "administrator-page-user")
+        self.assertNotContains(response, "administrator-page-superadmin")
+
+    def test_superadmin_can_create_admin_and_creation_is_logged(self):
+        self.client.force_login(self.superadmin)
+
+        with self.assertLogs("accounts.views", level="INFO") as log_output:
+            response = self.client.post(
+                "/administrators/", self.valid_data()
+            )
+
+        self.assertRedirects(
+            response, "/administrators/", fetch_redirect_response=False
+        )
+        administrator = User.objects.get(username="created-admin")
+        self.assertEqual(administrator.email, "created-admin@example.com")
+        self.assertEqual(administrator.role, UserRole.ADMIN)
+        self.assertTrue(administrator.must_change_password)
+        self.assertTrue(
+            administrator.check_password("Correct-Horse-Battery-987!")
+        )
+        self.assertIn(
+            f"user_id={administrator.pk}", "\n".join(log_output.output)
+        )
+        self.assertNotIn(
+            "Correct-Horse-Battery-987!", "\n".join(log_output.output)
+        )
+
+    def test_superadmin_sees_validation_errors_and_no_account_is_created(self):
+        self.client.force_login(self.superadmin)
+
+        response = self.client.post(
+            "/administrators/",
+            self.valid_data(
+                email="ADMIN@example.com",
+                password1="weak",
+                password2="weak",
+            ),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFormError(
+            response.context["form"],
+            "email",
+            "An account with this email address already exists.",
+        )
+        self.assertIn("password2", response.context["form"].errors)
+        self.assertFalse(User.objects.filter(username="created-admin").exists())
 
 
 @override_settings(ROOT_URLCONF="accounts.tests")

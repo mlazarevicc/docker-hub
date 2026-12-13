@@ -190,6 +190,7 @@ class CorePageTests(TestCase):
         self.assertLogoutIsLast(response)
         self.assertNotContains(response, 'href="/login/"')
         self.assertNotContains(response, 'Official Repositories')
+        self.assertNotContains(response, 'href="/administrators/"')
 
     def test_admin_navigation(self):
         user = User.objects.create_user(
@@ -212,11 +213,15 @@ class CorePageTests(TestCase):
                     ('Repositories', '/repositories/'),
                     ('Profile', '/profile/'),
                     ('Official Repositories', '/official-repositories/'),
-                    ('User Management', '/users/'),
                     ('Analytics', '/analytics/'),
                 ):
                     with self.subTest(label=label):
                         self.assertContains(response, f'href="{href}">{label}</a>')
+                if admin_user.is_superadmin_role:
+                    self.assertContains(response, 'href="/administrators/"')
+                else:
+                    self.assertNotContains(response, 'href="/administrators/"')
+                self.assertNotContains(response, 'User Management')
                 self.assertLogoutForm(response)
                 self.assertLogoutIsLast(response)
 

@@ -423,6 +423,78 @@ main {
     background: #f3f7fa;
 }
 
+.admin-management {
+    display: grid;
+    gap: 2rem;
+}
+
+.admin-management-header h1 {
+    margin: 0.25rem 0 0.5rem;
+}
+
+.admin-management-header > p:last-child,
+.admin-create > p {
+    color: #526579;
+}
+
+.admin-list,
+.admin-create {
+    padding: 1.5rem;
+    border: 1px solid #d3dce6;
+    border-radius: 0.6rem;
+    background: #fff;
+}
+
+.admin-list h2,
+.admin-create h2 {
+    margin: 0 0 1rem;
+    font-size: 1.2rem;
+}
+
+.admin-table-wrap {
+    overflow-x: auto;
+}
+
+.admin-table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+}
+
+.admin-table th,
+.admin-table td {
+    padding: 0.8rem 1rem;
+    border-bottom: 1px solid #e1e8ef;
+    vertical-align: top;
+}
+
+.admin-table th {
+    color: #526579;
+    font-size: 0.9rem;
+}
+
+.admin-create form {
+    display: grid;
+    gap: 1rem;
+    max-width: 40rem;
+    margin-top: 1.25rem;
+}
+
+.admin-create .button {
+    justify-self: start;
+    margin-top: 0;
+    border: 0;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.field-error {
+    margin: 0.35rem 0 0;
+    color: #a12622;
+    font-size: 0.9rem;
+}
+
 @media (max-width: 36rem) {
     .profile-header {
         flex-wrap: wrap;
