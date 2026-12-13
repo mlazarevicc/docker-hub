@@ -1,10 +1,11 @@
 from django.contrib import messages
-from django.contrib.auth.views import LoginView, LogoutView
+from django.contrib.auth.views import LoginView, LogoutView, PasswordChangeView
 from django.shortcuts import redirect
 from django.urls import reverse_lazy
 from django.views.generic import CreateView
 
-from .forms import LoginForm, RegistrationForm
+from .forms import LoginForm, PasswordChangeForm, RegistrationForm
+
 
 class UserLoginView(LoginView):
     """Log a user in and send them to ``next`` (checked by Django) or home."""
@@ -35,7 +36,8 @@ class UserRegistrationView(CreateView):
             "Your account has been created. You can now log in.",
         )
         return response
-      
+
+
 class RequiredPasswordChangeView(PasswordChangeView):
     form_class = PasswordChangeForm
     template_name = "accounts/password_change.html"
