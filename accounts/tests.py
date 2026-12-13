@@ -17,7 +17,7 @@ from django.urls import include, path
 
 from core.views import home
 
-from .forms import RegistrationForm
+from .forms import RegistrationForm, UserProfileForm
 from .models import BOOTSTRAP_USERNAME, PublisherBadge, User, UserRole
 
 
@@ -55,6 +55,12 @@ class UserTests(TestCase):
             User.objects.create_user(
                 username="another-email-user",
                 email="person@example.com",
+            )
+
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            User.objects.create_user(
+                username="case-variant-email-user",
+                email="PERSON@example.com",
             )
 
     def test_bootstrap_username_is_reserved_for_super_admin(self):
@@ -177,6 +183,60 @@ class RegistrationFormTests(TestCase):
         self.assertIsNone(user.badge)
 
 
+class UserProfileFormTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="profile-user",
+            email="profile@example.com",
+            password=PASSWORD,
+            first_name="Initial",
+            last_name="Name",
+        )
+
+    def test_only_email_is_editable(self):
+        form = UserProfileForm(
+            {
+                "email": "updated@example.com",
+                "first_name": "Changed",
+                "last_name": "Name",
+                "username": "different-user",
+                "role": UserRole.ADMIN,
+                "badge": PublisherBadge.VERIFIED_PUBLISHER,
+            },
+            instance=self.user,
+        )
+
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(set(form.fields), {"email"})
+        updated_user = form.save()
+
+        self.assertEqual(updated_user.email, "updated@example.com")
+        self.assertEqual(updated_user.first_name, "Initial")
+        self.assertEqual(updated_user.last_name, "Name")
+        self.assertEqual(updated_user.username, "profile-user")
+        self.assertEqual(updated_user.role, UserRole.USER)
+        self.assertIsNone(updated_user.badge)
+
+    def test_email_is_required_valid_and_case_insensitively_unique(self):
+        other_user = User.objects.create_user(
+            username="other-profile-user",
+            email="taken@example.com",
+            password=PASSWORD,
+        )
+
+        for email in ("", "not-an-email", "TAKEN@example.com"):
+            with self.subTest(email=email):
+                form = UserProfileForm({"email": email}, instance=self.user)
+                self.assertFalse(form.is_valid())
+                self.assertIn("email", form.errors)
+
+        unchanged_case = UserProfileForm(
+            {"email": "PROFILE@example.com"}, instance=self.user
+        )
+        self.assertTrue(unchanged_case.is_valid(), unchanged_case.errors)
+        self.assertEqual(other_user.email, "taken@example.com")
+
+
 class BootstrapSuperadminCommandTests(TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
@@ -234,6 +294,7 @@ def static_asset(request, asset_path):
 urlpatterns = [
     path("", home, name="home"),
     path("", include("accounts.urls")),
+    path("repositories/", include("repositories.urls")),
     path("protected/", protected_page, name="protected"),
     path("api/token/", protected_page, name="token_issuance"),
     path("static/<path:asset_path>", static_asset, name="static_asset"),
@@ -458,6 +519,173 @@ class RegistrationViewTests(TestCase):
 
 
 @override_settings(ROOT_URLCONF="accounts.tests")
+class UserProfileIntegrationTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = User.objects.create_user(
+            username="profile-owner",
+            email="owner@example.com",
+            password=PASSWORD,
+            first_name="Profile",
+            last_name="Owner",
+            badge=PublisherBadge.VERIFIED_PUBLISHER,
+        )
+        cls.admin = User.objects.create_user(
+            username="profile-admin",
+            email="admin@example.com",
+            password=PASSWORD,
+            role=UserRole.ADMIN,
+        )
+        cls.superadmin = User.objects.create_superuser(
+            username="profile-superadmin",
+            email="superadmin@example.com",
+            password=PASSWORD,
+            role=UserRole.SUPER_ADMIN,
+            must_change_password=False,
+        )
+        cls.other_user = User.objects.create_user(
+            username="another-owner",
+            email="another@example.com",
+            password=PASSWORD,
+        )
+
+    def test_anonymous_user_is_redirected_to_login(self):
+        response = self.client.get("/profile/")
+
+        self.assertRedirects(
+            response,
+            "/login/?next=/profile/",
+            fetch_redirect_response=False,
+        )
+
+    def test_user_can_view_own_profile_and_password_change_link(self):
+        self.client.force_login(self.user)
+
+        response = self.client.get("/profile/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "accounts/profile.html")
+        self.assertContains(response, "profile-owner")
+        self.assertContains(response, "owner@example.com")
+        self.assertContains(response, "User")
+        self.assertContains(response, "Verified Publisher")
+        self.assertContains(response, str(self.user.date_joined.year))
+        self.assertContains(response, 'href="/change-password/"')
+        self.assertContains(response, "Change password")
+        self.assertContains(response, '<summary class="profile-edit-trigger">')
+        self.assertNotContains(response, '<details class="profile-editor" open>')
+        self.assertContains(
+            response,
+            'aria-hidden="true" focusable="false" viewBox="0 0 24 24"',
+        )
+        self.assertNotContains(response, 'name="first_name"')
+        self.assertNotContains(response, 'name="last_name"')
+
+    def test_admin_can_view_profile_and_open_password_change_page(self):
+        for account in (self.user, self.admin, self.superadmin):
+            with self.subTest(username=account.username):
+                self.client.force_login(account)
+
+                profile_response = self.client.get("/profile/")
+                password_response = self.client.get("/change-password/")
+
+                self.assertEqual(profile_response.status_code, 200)
+                self.assertContains(profile_response, account.username)
+                self.assertEqual(password_response.status_code, 200)
+                self.assertTemplateUsed(password_response, "accounts/password_change.html")
+
+    def test_user_can_edit_email_only(self):
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            "/profile/",
+            {
+                "email": "new-owner@example.com",
+                "first_name": "Changed",
+                "last_name": "Name",
+            },
+        )
+
+        self.assertRedirects(response, "/profile/", fetch_redirect_response=False)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.email, "new-owner@example.com")
+        self.assertEqual(self.user.first_name, "Profile")
+        self.assertEqual(self.user.last_name, "Owner")
+
+    def test_admin_can_edit_own_profile_without_editing_another_account(self):
+        self.client.force_login(self.admin)
+
+        response = self.client.post(
+            "/profile/",
+            {
+                "email": "updated-admin@example.com",
+            },
+        )
+
+        self.assertRedirects(response, "/profile/", fetch_redirect_response=False)
+        self.admin.refresh_from_db()
+        self.user.refresh_from_db()
+        self.assertEqual(self.admin.email, "updated-admin@example.com")
+        self.assertEqual(self.admin.role, UserRole.ADMIN)
+        self.assertEqual(self.user.email, "owner@example.com")
+
+    def test_duplicate_email_is_shown_as_a_form_error(self):
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            "/profile/",
+            {
+                "email": "ADMIN@example.com",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, '<details class="profile-editor" open>')
+        self.assertFormError(
+            response.context["form"],
+            "email",
+            "An account with this email address already exists.",
+        )
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.email, "owner@example.com")
+        self.assertEqual(self.user.first_name, "Profile")
+
+    def test_profile_route_always_uses_current_user_and_rejects_targeted_routes(self):
+        self.client.force_login(self.user)
+
+        response = self.client.get("/profile/", {"user_id": self.other_user.pk})
+        targeted_response = self.client.get(f"/profile/{self.other_user.pk}/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "profile-owner")
+        self.assertNotContains(response, "another-owner")
+        self.assertEqual(targeted_response.status_code, 404)
+
+    def test_posted_privilege_fields_cannot_change_account_identity(self):
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            "/profile/",
+            {
+                "email": "safe-owner@example.com",
+                "first_name": "New",
+                "last_name": "Name",
+                "username": "another-owner",
+                "role": UserRole.ADMIN,
+                "badge": PublisherBadge.SPONSORED_OSS,
+            },
+        )
+
+        self.assertRedirects(response, "/profile/", fetch_redirect_response=False)
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.username, "profile-owner")
+        self.assertEqual(self.user.role, UserRole.USER)
+        self.assertEqual(self.user.badge, PublisherBadge.VERIFIED_PUBLISHER)
+        self.assertEqual(self.user.first_name, "Profile")
+        self.assertEqual(self.user.last_name, "Owner")
+
+
+@override_settings(ROOT_URLCONF="accounts.tests")
 class LogoutTests(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -665,6 +893,7 @@ class AuthSettingsTests(TestCase):
 
         self.assertEqual(reverse("accounts:login"), "/login/")
         self.assertEqual(reverse("accounts:logout"), "/logout/")
+        self.assertEqual(reverse("accounts:profile"), "/profile/")
         self.assertEqual(reverse("accounts:password_change"), "/change-password/")
 
     def test_login_page_is_served_by_the_real_urlconf(self):

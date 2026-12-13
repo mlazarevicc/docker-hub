@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+
+{% block title %}Your profile | Docker Hub{% endblock %}
+
+{% block content %}
+    <section class="profile-card" aria-labelledby="profile-heading">
+        <header class="profile-header">
+            <div class="profile-avatar" aria-hidden="true">{{ user.username|first|upper }}</div>
+            <div class="profile-title">
+                <p class="profile-eyebrow">Account</p>
+                <h1 id="profile-heading">{{ user.username }}</h1>
+                <p>Manage your profile and account settings.</p>
+            </div>
+            <span class="profile-role">{{ user.get_role_display }}</span>
+        </header>
+
+        <div class="profile-content">
+            <div class="profile-section-heading">
+                <div>
+                    <h2>Profile details</h2>
+                    <p>Your account information and access level.</p>
+                </div>
+            </div>
+            <dl class="profile-details">
+                <div class="profile-detail">
+                    <dt>Username</dt>
+                    <dd>{{ user.username }}</dd>
+                </div>
+                <div class="profile-detail">
+                    <dt>Email</dt>
+                    <dd>{{ user.email|default:"Not provided" }}</dd>
+                </div>
+                <div class="profile-detail">
+                    <dt>Role</dt>
+                    <dd>{{ user.get_role_display }}</dd>
+                </div>
+                <div class="profile-detail">
+                    <dt>Badge</dt>
+                    <dd>{{ user.get_badge_display|default:"None" }}</dd>
+                </div>
+                <div class="profile-detail">
+                    <dt>Registered</dt>
+                    <dd>
+                        <time datetime="{{ user.date_joined|date:'c' }}">
+                            {{ user.date_joined|date:"DATETIME_FORMAT" }}
+                        </time>
+                    </dd>
+                </div>
+            </dl>
+
+            <details class="profile-editor" {% if form.errors %}open{% endif %}>
+                <summary class="profile-edit-trigger">
+                    <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+                        <path d="M12 20h9"></path>
+                        <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"></path>
+                    </svg>
+                    <span>Edit email</span>
+                </summary>
+                <div class="profile-edit-panel">
+                    <h2>Update email</h2>
+                    <p>Use an email address that is not already linked to another account.</p>
+                    <form method="post" novalidate>
+                        {% csrf_token %}
+                        {% if form.non_field_errors %}
+                            <div class="message message-error" role="alert">
+                                {% for error in form.non_field_errors %}{{ error }}{% endfor %}
+                            </div>
+                        {% endif %}
+                        <div class="field">
+                            <label for="{{ form.email.id_for_label }}">Email</label>
+                            {{ form.email }}
+                            {{ form.email.errors }}
+                        </div>
+                        <button class="button" type="submit">Save email</button>
+                    </form>
+                </div>
+            </details>
+
+            <footer class="profile-footer">
+                <div>
+                    <h2>Account security</h2>
+                    <p>Keep your password up to date.</p>
+                </div>
+                <a class="profile-password-link" href="{% url 'accounts:password_change' %}">
+                    Change password
+                </a>
+            </footer>
+        </div>
+    </section>
+{% endblock %}
