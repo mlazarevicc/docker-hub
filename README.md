@@ -6,7 +6,8 @@ A Django implementation of a Docker Hub-like platform.
 
 - Python 3.12+
 - Django 5.2
-- PostgreSQL and Redis for normal runtime and integration tests
+- PostgreSQL, Redis, and Elasticsearch 8.19.0 for the Compose runtime
+- Elasticsearch Python client 8.19.0
 - SQLite and Django's in-memory cache for fast local tests
 
 ## Local setup
@@ -47,7 +48,8 @@ POSTGRES_PORT=5432
 The Redis variables are `REDIS_HOST`, `REDIS_PORT`, `REDIS_DB`,
 `REDIS_USERNAME`, and `REDIS_PASSWORD`. `REDIS_CACHE_KEY_PREFIX` namespaces
 cache keys; `POSTGRES_TEST_DB` optionally overrides the isolated database name
-used by the integration test runner.
+used by the integration test runner. `ELASTICSEARCH_URL` configures the
+Elasticsearch HTTP endpoint.
 
 Set environment variables in PowerShell, for example:
 
@@ -63,6 +65,7 @@ $env:POSTGRES_PORT = "5432"
 $env:REDIS_HOST = "127.0.0.1"
 $env:REDIS_PORT = "6379"
 $env:REDIS_DB = "0"
+$env:ELASTICSEARCH_URL = "http://127.0.0.1:9200"
 ```
 
 The custom `accounts.User` model is configured. Apply migrations before
@@ -148,16 +151,27 @@ the web image from the local source:
 docker compose up --build
 ```
 
+This starts five containers: the web app, Nginx, PostgreSQL, Redis, and
+Elasticsearch.
+
 Open http://localhost/ for the home page. Nginx is the only service published
 to the host (port 80); it serves collected static files from `/static/` and
-proxies application requests to Django. PostgreSQL and Redis are available to
-the app on the private Compose network.
+proxies application requests to Django. PostgreSQL, Redis, and Elasticsearch
+are available to the app on the private Compose network. Elasticsearch is not
+published to the host; the web container uses `ELASTICSEARCH_URL`, defaulting
+to `http://elasticsearch:9200`.
 
-The Compose setup waits for healthy PostgreSQL and Redis services. The web
-container also retries the PostgreSQL connection, applies Django migrations,
-creates the initial super administrator, refreshes collected static files, and
-starts Gunicorn. No manual migration or account-creation step is needed for
-this stack.
+Allocate at least 6 GB of RAM to Docker Desktop to run the complete stack.
+Elasticsearch is configured as a single node with a 512 MB Java heap and keeps
+its data in the persistent `elasticsearch_data` volume. Its security feature
+is disabled for this local-only setup; the service is not exposed outside the
+private Compose network.
+
+The Compose setup waits for healthy PostgreSQL, Redis, and Elasticsearch
+services. The web container also retries the PostgreSQL connection, applies
+Django migrations, creates the initial super administrator, refreshes
+collected static files, and starts Gunicorn. No manual migration or
+account-creation step is needed for this stack.
 
 On first startup, Compose generates the super administrator's random password
 and writes it to `passwords/superadmin-password.txt` on the host. The host
@@ -185,9 +199,10 @@ strong `SECRET_KEY` and database/cache credentials in the environment for any
 non-local use. Compose uses its own `db` and `redis` service names for the
 container-to-container connections.
 
-The database is stored in the `postgres_data` named volume and persists across
-`docker compose down` followed by `docker compose up`. Do not use
-`docker compose down --volumes` unless you intend to delete that data.
+PostgreSQL and Elasticsearch data are stored in the `postgres_data` and
+`elasticsearch_data` named volumes and persist across `docker compose down`
+followed by `docker compose up`. Do not use `docker compose down --volumes`
+unless you intend to delete that data.
 
 Static files are collected into `/app/staticfiles` by the web container and
 stored in the shared `staticfiles` named volume. Nginx mounts the same volume
@@ -240,7 +255,9 @@ python manage.py test --settings=dockerhub.settings_integration
 ```
 
 The integration profile creates a separate PostgreSQL test database and applies
-a dedicated Redis cache-key prefix.
+a dedicated Redis cache-key prefix. Current integration tests use PostgreSQL
+and Redis; application-level Elasticsearch tests can be added as search
+features are implemented.
 
 ## Continuous integration
 
@@ -249,8 +266,7 @@ a dedicated Redis cache-key prefix.
 Django CI runs when a pull request targeting `develop` is opened, reopened,
 or updated with new commits. It installs `requirements.txt` on a pinned Python
 version, runs the fast test profile, and then runs integration tests with
-PostgreSQL and Redis. Elasticsearch and registry checks will be added once those
-services are introduced.
+PostgreSQL and Redis.
 
 Successful runs publish an HTML report for both test profiles under
 **coverage-report** from the run's **Artifacts** section. Download it and open `index.html`.
