@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+
+{% block title %}Create account | Docker Hub{% endblock %}
+
+{% block content %}
+    <section class="auth-card">
+        <h1>Create an account</h1>
+        <form method="post" novalidate>
+            {% csrf_token %}
+            {% if form.non_field_errors %}
+                <div class="message message-error" role="alert">
+                    {% for error in form.non_field_errors %}{{ error }}{% endfor %}
+                </div>
+            {% endif %}
+            <div class="field">
+                <label for="{{ form.username.id_for_label }}">Username</label>
+                {{ form.username }}
+                {{ form.username.errors }}
+            </div>
+            <div class="field">
+                <label for="{{ form.email.id_for_label }}">Email</label>
+                {{ form.email }}
+                {{ form.email.errors }}
+            </div>
+            <div class="field">
+                <label for="{{ form.password1.id_for_label }}">Password</label>
+                {{ form.password1 }}
+                <div class="helptext">{{ form.password1.help_text }}</div>
+                {{ form.password1.errors }}
+            </div>
+            <div class="field">
+                <label for="{{ form.password2.id_for_label }}">Confirm password</label>
+                {{ form.password2 }}
+                {{ form.password2.errors }}
+            </div>
+            <button class="button" type="submit">Create account</button>
+        </form>
+        <p class="auth-alt">Already have an account? <a href="{% url 'accounts:login' %}">Log in</a></p>
+    </section>
+{% endblock %}

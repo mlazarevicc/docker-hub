@@ -21,10 +21,13 @@ class PublisherBadge(models.TextChoices):
 
 class UserManager(DjangoUserManager):
     def _create_user_object(self, username, email, password, **extra_fields):
-        # Django's manager would pass email to the model constructor.
         if not username:
             raise ValueError("The username must be set.")
-        user = self.model(username=self.model.normalize_username(username), **extra_fields)
+        user = self.model(
+            username=self.model.normalize_username(username),
+            email=self.normalize_email(email) if email else None,
+            **extra_fields,
+        )
         user.set_password(password)
         return user
 
@@ -40,7 +43,7 @@ class User(AbstractUser):
             )
         ],
     )
-    email = None
+    email = models.EmailField(blank=True, null=True, unique=True)
     REQUIRED_FIELDS = []
     objects = UserManager()
 
@@ -63,7 +66,7 @@ class User(AbstractUser):
         ]
 
     def clean(self):
-        # AbstractUser.clean() normalizes email, which this model omits.
+        super().clean()
         self.username = self.normalize_username(self.username)
         if self.username == BOOTSTRAP_USERNAME and not self.is_superadmin_role:
             raise ValidationError({"username": "This username is reserved for the bootstrap account."})

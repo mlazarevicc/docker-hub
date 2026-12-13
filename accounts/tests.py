@@ -17,6 +17,7 @@ from django.urls import include, path
 
 from core.views import home
 
+from .forms import RegistrationForm
 from .models import BOOTSTRAP_USERNAME, PublisherBadge, User, UserRole
 
 
@@ -46,6 +47,15 @@ class UserTests(TestCase):
 
         with self.assertRaises(IntegrityError), transaction.atomic():
             User.objects.create_user(username="unique-user")
+
+    def test_email_is_unique_in_database(self):
+        User.objects.create_user(username="email-user", email="person@example.com")
+
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            User.objects.create_user(
+                username="another-email-user",
+                email="person@example.com",
+            )
 
     def test_bootstrap_username_is_reserved_for_super_admin(self):
         for role in (UserRole.USER, UserRole.ADMIN):
@@ -80,6 +90,91 @@ class UserTests(TestCase):
     def test_custom_user_is_registered_in_admin(self):
         self.assertIs(get_user_model(), User)
         self.assertTrue(admin.site.is_registered(User))
+
+
+class RegistrationFormTests(TestCase):
+    def valid_data(self, **overrides):
+        return {
+            "username": "new-user",
+            "email": "new@example.com",
+            "password1": "Correct-Horse-Battery-987!",
+            "password2": "Correct-Horse-Battery-987!",
+            **overrides,
+        }
+
+    def test_valid_form_creates_regular_user_without_badge(self):
+        form = RegistrationForm(self.valid_data())
+
+        self.assertTrue(form.is_valid(), form.errors)
+        user = form.save()
+
+        self.assertEqual(user.username, "new-user")
+        self.assertEqual(user.email, "new@example.com")
+        self.assertEqual(user.role, UserRole.USER)
+        self.assertIsNone(user.badge)
+        self.assertTrue(user.check_password("Correct-Horse-Battery-987!"))
+
+    def test_email_is_required_and_must_be_valid_and_unique(self):
+        form = RegistrationForm(self.valid_data(email=""))
+        self.assertFalse(form.is_valid())
+        self.assertIn("email", form.errors)
+
+        form = RegistrationForm(self.valid_data(email="not-an-email"))
+        self.assertFalse(form.is_valid())
+        self.assertIn("email", form.errors)
+
+        User.objects.create_user(
+            username="existing-user",
+            email="existing@example.com",
+            password=PASSWORD,
+        )
+        form = RegistrationForm(self.valid_data(email="EXISTING@example.com"))
+        self.assertFalse(form.is_valid())
+        self.assertIn("already exists", str(form.errors["email"]))
+
+    def test_username_format_and_uniqueness_are_validated(self):
+        form = RegistrationForm(self.valid_data(username="Invalid_User"))
+        self.assertFalse(form.is_valid())
+        self.assertIn(
+            "lowercase letters, digits, and hyphens",
+            str(form.errors["username"]),
+        )
+
+        User.objects.create_user(username="taken-user", password=PASSWORD)
+        form = RegistrationForm(self.valid_data(username="taken-user"))
+        self.assertFalse(form.is_valid())
+        self.assertIn("already exists", str(form.errors["username"]))
+
+    def test_password_confirmation_and_password_validators_are_enforced(self):
+        form = RegistrationForm(
+            self.valid_data(password2="Different-Horse-Battery-987!")
+        )
+        self.assertFalse(form.is_valid())
+        self.assertIn("password2", form.errors)
+
+        for password in ("123", "password"):
+            with self.subTest(password=password):
+                form = RegistrationForm(
+                    self.valid_data(password1=password, password2=password)
+                )
+                self.assertFalse(form.is_valid())
+                self.assertIn("password2", form.errors)
+
+    def test_role_and_badge_are_not_form_fields_or_user_controlled(self):
+        form = RegistrationForm(
+            self.valid_data(
+                role=UserRole.ADMIN,
+                badge=PublisherBadge.VERIFIED_PUBLISHER,
+            )
+        )
+
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertNotIn("role", form.fields)
+        self.assertNotIn("badge", form.fields)
+        user = form.save()
+
+        self.assertEqual(user.role, UserRole.USER)
+        self.assertIsNone(user.badge)
 
 
 class BootstrapSuperadminCommandTests(TestCase):
@@ -297,6 +392,62 @@ class LoginTests(TestCase):
 
         self.assertEqual(response.status_code, 403)
         self.assertFalse(is_logged_in(client))
+
+
+@override_settings(ROOT_URLCONF="accounts.tests")
+class RegistrationViewTests(TestCase):
+    registration_data = {
+        "username": "registered-user",
+        "email": "registered@example.com",
+        "password1": "Correct-Horse-Battery-987!",
+        "password2": "Correct-Horse-Battery-987!",
+    }
+
+    def test_anonymous_user_can_open_registration_page(self):
+        response = self.client.get("/register/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "accounts/register.html")
+        for field in ("username", "email", "password1", "password2"):
+            with self.subTest(field=field):
+                self.assertContains(response, f'name="{field}"')
+
+    def test_successful_registration_redirects_to_login_with_message(self):
+        response = self.client.post("/register/", self.registration_data)
+
+        self.assertRedirects(response, "/login/", fetch_redirect_response=False)
+        self.assertFalse(is_logged_in(self.client))
+        user = User.objects.get(username="registered-user")
+        self.assertEqual(user.email, "registered@example.com")
+        self.assertEqual(user.role, UserRole.USER)
+        self.assertIsNone(user.badge)
+
+        login_page = self.client.get("/login/")
+        self.assertContains(
+            login_page,
+            "Your account has been created. You can now log in.",
+        )
+
+    def test_failed_registration_shows_validation_error_without_creating_user(self):
+        response = self.client.post(
+            "/register/",
+            {**self.registration_data, "username": "Invalid_User"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.context["form"].has_error("username"))
+        self.assertEqual(User.objects.count(), 0)
+
+    def test_authenticated_user_is_redirected_away_from_registration(self):
+        user = User.objects.create_user(
+            username="authenticated-user",
+            password=PASSWORD,
+        )
+        self.client.force_login(user)
+
+        response = self.client.get("/register/")
+
+        self.assertRedirects(response, "/", fetch_redirect_response=False)
 
 
 @override_settings(ROOT_URLCONF="accounts.tests")
