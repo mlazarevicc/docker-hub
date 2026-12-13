@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+
+{% block title %}Users | Docker Hub{% endblock %}
+
+{% block content %}
+    <section class="user-directory" aria-labelledby="user-directory-heading">
+        <header class="user-directory-header">
+            <p class="profile-eyebrow">Account administration</p>
+            <h1 id="user-directory-heading">Regular users</h1>
+            <p>Search accounts by username or email address.</p>
+        </header>
+
+        <form class="user-directory-search" method="get" action="{% url 'accounts:user_directory' %}">
+            <label for="user-search-query">Search users</label>
+            <div class="user-search-controls">
+                <input
+                    id="user-search-query"
+                    type="search"
+                    name="q"
+                    value="{{ search_query }}"
+                    placeholder="Username or email"
+                >
+                <button class="button" type="submit">Search</button>
+                {% if search_query %}
+                    <a href="{% url 'accounts:user_directory' %}">Clear search</a>
+                {% endif %}
+            </div>
+        </form>
+
+        {% if regular_users %}
+            <div class="admin-table-wrap">
+                <table class="admin-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">Username</th>
+                            <th scope="col">Email</th>
+                            <th scope="col">Badge</th>
+                            <th scope="col">Registered</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for listed_user in regular_users %}
+                            <tr>
+                                <td>{{ listed_user.username }}</td>
+                                <td>{{ listed_user.email|default:"Not provided" }}</td>
+                                <td>{{ listed_user.get_badge_display|default:"None" }}</td>
+                                <td>
+                                    <time datetime="{{ listed_user.date_joined|date:'c' }}">
+                                        {{ listed_user.date_joined|date:"DATETIME_FORMAT" }}
+                                    </time>
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <p class="user-directory-empty">No regular users match your search.</p>
+        {% endif %}
+
+        {% if is_paginated %}
+            <nav class="user-pagination" aria-label="User list pages">
+                {% if page_obj.has_previous %}
+                    <a
+                        rel="prev"
+                        href="?{% if search_query %}q={{ search_query|urlencode }}&amp;{% endif %}page={{ page_obj.previous_page_number }}"
+                    >Previous</a>
+                {% else %}
+                    <span aria-disabled="true">Previous</span>
+                {% endif %}
+                <span aria-current="page">
+                    Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}
+                </span>
+                {% if page_obj.has_next %}
+                    <a
+                        rel="next"
+                        href="?{% if search_query %}q={{ search_query|urlencode }}&amp;{% endif %}page={{ page_obj.next_page_number }}"
+                    >Next</a>
+                {% else %}
+                    <span aria-disabled="true">Next</span>
+                {% endif %}
+            </nav>
+        {% endif %}
+    </section>
+{% endblock %}

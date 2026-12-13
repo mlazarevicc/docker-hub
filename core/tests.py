@@ -191,6 +191,7 @@ class CorePageTests(TestCase):
         self.assertNotContains(response, 'href="/login/"')
         self.assertNotContains(response, 'Official Repositories')
         self.assertNotContains(response, 'href="/administrators/"')
+        self.assertNotContains(response, 'href="/users/"')
 
     def test_admin_navigation(self):
         user = User.objects.create_user(
@@ -212,6 +213,7 @@ class CorePageTests(TestCase):
                     ('Explore', '/explore/'),
                     ('Repositories', '/repositories/'),
                     ('Profile', '/profile/'),
+                    ('Users', '/users/'),
                     ('Official Repositories', '/official-repositories/'),
                     ('Analytics', '/analytics/'),
                 ):

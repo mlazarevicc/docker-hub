@@ -867,6 +867,113 @@ class AdministratorManagementIntegrationTests(TestCase):
 
 
 @override_settings(ROOT_URLCONF="accounts.tests")
+class RegularUserListIntegrationTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.regular_user = User.objects.create_user(
+            username="directory-owner",
+            email="owner@example.com",
+            password=PASSWORD,
+        )
+        cls.admin = User.objects.create_user(
+            username="directory-admin",
+            email="admin@example.com",
+            password=PASSWORD,
+            role=UserRole.ADMIN,
+        )
+        cls.superadmin = User.objects.create_superuser(
+            username="directory-superadmin",
+            email="superadmin@example.com",
+            password=PASSWORD,
+            role=UserRole.SUPER_ADMIN,
+            must_change_password=False,
+        )
+        for index in range(27):
+            User.objects.create_user(
+                username=f"directory-user-{index:02}",
+                email=f"member-{index:02}@example.com",
+                password=PASSWORD,
+                badge=(
+                    PublisherBadge.VERIFIED_PUBLISHER
+                    if index == 7
+                    else None
+                ),
+            )
+
+    def test_admin_and_superadmin_can_open_regular_user_list(self):
+        for account in (self.admin, self.superadmin):
+            with self.subTest(role=account.role):
+                self.client.force_login(account)
+                response = self.client.get("/users/")
+
+                self.assertEqual(response.status_code, 200)
+                self.assertTemplateUsed(response, "accounts/user_list.html")
+
+    def test_anonymous_user_is_redirected_and_regular_user_is_denied(self):
+        anonymous_response = self.client.get("/users/")
+        self.assertRedirects(
+            anonymous_response,
+            "/login/?next=/users/",
+            fetch_redirect_response=False,
+        )
+
+        self.client.force_login(self.regular_user)
+        regular_user_response = self.client.get("/users/")
+        self.assertEqual(regular_user_response.status_code, 403)
+
+    def test_username_and_email_search_match_case_insensitive_substrings(self):
+        self.client.force_login(self.admin)
+
+        username_response = self.client.get("/users/", {"q": "USER-07"})
+        self.assertContains(username_response, "directory-user-07")
+        self.assertNotContains(username_response, "directory-user-08")
+
+        email_response = self.client.get(
+            "/users/", {"q": "MBER-08@EXAMPLE"}
+        )
+        self.assertContains(email_response, "directory-user-08")
+        self.assertNotContains(email_response, "directory-user-07")
+
+    def test_pagination_shows_25_users_and_preserves_search(self):
+        self.client.force_login(self.admin)
+
+        first_page = self.client.get("/users/", {"q": "directory-user"})
+
+        self.assertEqual(first_page.context["page_obj"].number, 1)
+        self.assertEqual(
+            len(first_page.context["page_obj"].object_list), 25
+        )
+        self.assertEqual(first_page.context["paginator"].count, 27)
+        self.assertContains(
+            first_page, 'href="?q=directory-user&amp;page=2"'
+        )
+
+        second_page = self.client.get(
+            "/users/", {"q": "directory-user", "page": "2"}
+        )
+
+        self.assertEqual(second_page.context["page_obj"].number, 2)
+        self.assertEqual(
+            len(second_page.context["page_obj"].object_list), 2
+        )
+        self.assertEqual(second_page.context["search_query"], "directory-user")
+        self.assertContains(second_page, "directory-user-25")
+        self.assertContains(second_page, "directory-user-26")
+
+    def test_list_shows_required_fields_and_excludes_admin_roles(self):
+        self.client.force_login(self.admin)
+
+        response = self.client.get("/users/")
+
+        self.assertContains(response, "directory-user-07")
+        self.assertContains(response, "member-07@example.com")
+        self.assertContains(response, "Verified Publisher")
+        self.assertContains(response, str(self.regular_user.date_joined.year))
+        self.assertNotContains(response, "directory-admin")
+        self.assertNotContains(response, "directory-superadmin")
+
+
+@override_settings(ROOT_URLCONF="accounts.tests")
 class LogoutTests(TestCase):
     @classmethod
     def setUpTestData(cls):
