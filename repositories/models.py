@@ -85,3 +85,20 @@ class Repository(models.Model):
 
     def __str__(self):
         return self.full_name
+
+
+class Tag(models.Model):
+    repository = models.ForeignKey(
+        Repository, on_delete=models.CASCADE, related_name="tags"
+    )
+    name = models.CharField(max_length=128)
+    digest = models.CharField(max_length=255, blank=True, null=True)
+    size = models.PositiveBigIntegerField(blank=True, null=True)
+    pushed_at = models.DateTimeField(blank=True, null=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["repository", "name"], name="tag_unique_repository_name"
+            ),
+        ]
