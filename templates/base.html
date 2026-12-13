@@ -15,6 +15,9 @@
                 {% if user.is_authenticated %}
                     <li><a href="/explore/">Explore</a></li>
                     <li><a href="/repositories/">Repositories</a></li>
+                    {% if not user.is_admin_role %}
+                        <li><a href="{% url 'repositories:create' %}">Create repository</a></li>
+                    {% endif %}
                     <li><a href="/profile/">Profile</a></li>
                     <li>
                         <form class="nav-form" method="post" action="{% url 'accounts:logout' %}">
