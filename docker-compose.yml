@@ -37,8 +37,6 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      elasticsearch:
-        condition: service_healthy
     healthcheck:
       test:
         - CMD
@@ -110,6 +108,30 @@ services:
       retries: 10
       start_period: 60s
 
+  log-shipper:
+    build: .
+    command:
+      - python
+      - manage.py
+      - ship_application_logs
+      - --interval
+      - "30"
+    environment:
+      SECRET_KEY: ${SECRET_KEY:-docker-hub-local-development-only-insecure-secret}
+      UKS_TEST_DB: "OFF"
+      LOG_DIR: /app/logs
+      ELASTICSEARCH_URL: ${ELASTICSEARCH_URL:-http://elasticsearch:9200}
+      LOG_SHIPPER_CHECKPOINT_FILE: /app/log-shipper-state/checkpoint.json
+    volumes:
+      - app_logs:/app/logs:ro
+      - log_shipper_state:/app/log-shipper-state
+    depends_on:
+      web:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+    restart: unless-stopped
+
   nginx:
     image: nginx:stable-alpine
     ports:
@@ -126,3 +148,4 @@ volumes:
   postgres_data:
   staticfiles:
   app_logs:
+  log_shipper_state:

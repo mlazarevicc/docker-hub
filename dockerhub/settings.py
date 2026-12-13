@@ -91,6 +91,12 @@ ELASTICSEARCH_URL = os.environ.get(
     'ELASTICSEARCH_URL',
     'http://127.0.0.1:9200',
 )
+LOG_SHIPPER_CHECKPOINT_FILE = Path(
+    os.environ.get(
+        'LOG_SHIPPER_CHECKPOINT_FILE',
+        BASE_DIR / 'log-shipping-checkpoint.json',
+    )
+)
 
 ROOT_URLCONF = 'dockerhub.urls'
 

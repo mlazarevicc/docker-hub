@@ -151,8 +151,8 @@ the web image from the local source:
 docker compose up --build
 ```
 
-This starts five containers: the web app, Nginx, PostgreSQL, Redis, and
-Elasticsearch.
+This starts six containers: the web app, Nginx, PostgreSQL, Redis,
+Elasticsearch, and the log shipper.
 
 Open http://localhost/ for the home page. Nginx is the only service published
 to the host (port 80); it serves collected static files from `/static/` and
@@ -167,11 +167,12 @@ its data in the persistent `elasticsearch_data` volume. Its security feature
 is disabled for this local-only setup; the service is not exposed outside the
 private Compose network.
 
-The Compose setup waits for healthy PostgreSQL, Redis, and Elasticsearch
-services. The web container also retries the PostgreSQL connection, applies
+The web container waits for healthy PostgreSQL and Redis, but does not depend
+on Elasticsearch to start. It retries the PostgreSQL connection, applies
 Django migrations, creates the initial super administrator, refreshes
-collected static files, and starts Gunicorn. No manual migration or
-account-creation step is needed for this stack.
+collected static files, and starts Gunicorn. The log shipper waits for healthy
+Elasticsearch and web services. No manual migration or account-creation step
+is needed for this stack.
 
 On first startup, Compose generates the super administrator's random password
 and writes it to `passwords/superadmin-password.txt` on the host. The host
@@ -200,9 +201,10 @@ non-local use. Compose uses its own `db` and `redis` service names for the
 container-to-container connections.
 
 PostgreSQL and Elasticsearch data are stored in the `postgres_data` and
-`elasticsearch_data` named volumes and persist across `docker compose down`
-followed by `docker compose up`. Do not use `docker compose down --volumes`
-unless you intend to delete that data.
+`elasticsearch_data` named volumes. The shipper's read position is kept in the
+`log_shipper_state` volume. These persist across `docker compose down` followed
+by `docker compose up`. Do not use `docker compose down --volumes` unless you
+intend to delete that data.
 
 Static files are collected into `/app/staticfiles` by the web container and
 stored in the shared `staticfiles` named volume. Nginx mounts the same volume
@@ -231,10 +233,31 @@ at INFO level and above to `application.log` in `LOG_DIR`. The default is
 in the `app_logs` volume. The file rotates at 5 MiB and keeps up to three
 backups (`application.log.1` through `application.log.3`).
 
-Analytics can read the log as UTF-8 JSON Lines. Each line has an `id` (UUID
-string), `timestamp` (ISO 8601 in UTC), `level`, `logger` and `message`.
-Features should log relevant events and keep credentials, tokens and raw
-request data out of messages.
+The `log-shipper` Compose service runs
+`python manage.py ship_application_logs --interval 30`, checking for new log
+lines every 30 seconds. It reads the active file and its rotated backups in
+oldest-first order. Incomplete trailing lines are held until a newline arrives.
+
+Logs are indexed into `dockerhub-application-logs`. Its mapping stores
+`timestamp` as an Elasticsearch `date`, `level` and `logger` as `keyword`,
+`message` as full-text `text`, and the source event ID and filename as
+`keyword`. Each document ID is a deterministic hash of the source file identity
+and byte offset, so replaying a batch after a restart or network failure does
+not create duplicates. The checkpoint in `log_shipper_state` is atomically
+advanced only after Elasticsearch acknowledges a batch. Bulk item failures
+retry up to three times with exponential delays; if Elasticsearch remains
+unavailable, the separate shipper reports the error and retries on its next
+30-second cycle without blocking the web app.
+
+To run the Elasticsearch integration test against a real index while the
+Compose stack is up:
+
+```powershell
+docker compose exec -e ELASTICSEARCH_TEST_URL=http://elasticsearch:9200 log-shipper python manage.py test analytics.tests.ElasticsearchLogShippingIntegrationTests --settings=dockerhub.settings_unit
+```
+
+The test creates and removes a uniquely named test index and covers ingestion,
+restart deduplication, and retry after a transient failure.
 
 ## Tests
 
@@ -256,8 +279,8 @@ python manage.py test --settings=dockerhub.settings_integration
 
 The integration profile creates a separate PostgreSQL test database and applies
 a dedicated Redis cache-key prefix. Current integration tests use PostgreSQL
-and Redis; application-level Elasticsearch tests can be added as search
-features are implemented.
+and Redis. The Elasticsearch log-shipping integration test is opt-in through
+`ELASTICSEARCH_TEST_URL`.
 
 ## Continuous integration
 
