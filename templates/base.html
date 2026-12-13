@@ -21,8 +21,14 @@
                     <li><a href="{% url 'accounts:profile' %}">Profile</a></li>
                     {% if user.is_admin_role %}
                         <li><a href="/official-repositories/">Official Repositories</a></li>
-                        <li><a href="/users/">User Management</a></li>
                         <li><a href="/analytics/">Analytics</a></li>
+                    {% endif %}
+                    {% if user.is_superadmin_role %}
+                        <li>
+                            <a href="{% url 'accounts:administrator_management' %}">
+                                Administrators
+                            </a>
+                        </li>
                     {% endif %}
                     <li>
                         <form class="nav-form" method="post" action="{% url 'accounts:logout' %}">

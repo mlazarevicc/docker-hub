@@ -88,6 +88,11 @@ replaced on later runs. Keep the password file private. The account must
 change its password after logging in before it can access the rest of the
 system.
 
+The super administrator can add administrators from the Administrators page.
+The super administrator supplies each account's temporary password; new
+administrators must change it at first login before they can access other
+system pages.
+
 Start the development server after database setup and migrations:
 
 ```powershell

@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+
+{% block title %}Administrators | Docker Hub{% endblock %}
+
+{% block content %}
+    <section class="admin-management" aria-labelledby="admin-management-heading">
+        <header class="admin-management-header">
+            <p class="profile-eyebrow">Account administration</p>
+            <h1 id="admin-management-heading">Administrators</h1>
+            <p>Create administrator accounts and review existing administrators.</p>
+        </header>
+
+        <section class="admin-list" aria-labelledby="admin-list-heading">
+            <h2 id="admin-list-heading">Current administrators</h2>
+            {% if administrators %}
+                <div class="admin-table-wrap">
+                    <table class="admin-table">
+                        <thead>
+                            <tr>
+                                <th scope="col">Username</th>
+                                <th scope="col">Email</th>
+                                <th scope="col">Registered</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for administrator in administrators %}
+                                <tr>
+                                    <td>{{ administrator.username }}</td>
+                                    <td>{{ administrator.email|default:"Not provided" }}</td>
+                                    <td>
+                                        <time datetime="{{ administrator.date_joined|date:'c' }}">
+                                            {{ administrator.date_joined|date:"DATETIME_FORMAT" }}
+                                        </time>
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <p>No administrators have been added yet.</p>
+            {% endif %}
+        </section>
+
+        <section class="admin-create" aria-labelledby="admin-create-heading">
+            <h2 id="admin-create-heading">Add an administrator</h2>
+            <p>
+                The temporary password is used for the administrator's first login.
+                They must change it before accessing the rest of the system.
+            </p>
+            <form method="post" novalidate>
+                {% csrf_token %}
+                {% if form.non_field_errors %}
+                    <div class="message message-error" role="alert">
+                        {% for error in form.non_field_errors %}{{ error }}{% endfor %}
+                    </div>
+                {% endif %}
+                {% for field in form %}
+                    <div class="field">
+                        <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+                        {{ field }}
+                        {% if field.help_text %}
+                            <div class="helptext">{{ field.help_text|safe }}</div>
+                        {% endif %}
+                        {% for error in field.errors %}
+                            <p class="field-error" role="alert">{{ error }}</p>
+                        {% endfor %}
+                    </div>
+                {% endfor %}
+                <button class="button" type="submit">Create administrator</button>
+            </form>
+        </section>
+    </section>
+{% endblock %}

@@ -1,19 +1,26 @@
+import logging
+
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.views import LoginView, LogoutView, PasswordChangeView
+from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
 from django.shortcuts import redirect
 from django.urls import reverse_lazy
-from django.views.generic import CreateView, UpdateView
+from django.views.generic import CreateView, FormView, UpdateView
 
 from .forms import (
+    AdministratorCreationForm,
     EMAIL_ALREADY_EXISTS_ERROR,
     LoginForm,
     PasswordChangeForm,
     RegistrationForm,
     UserProfileForm,
 )
-from .models import User
+from .models import User, UserRole
+
+
+logger = logging.getLogger(__name__)
 
 
 class UserLoginView(LoginView):
@@ -72,6 +79,36 @@ class UserProfileView(LoginRequiredMixin, UpdateView):
                 )
                 return self.form_invalid(form)
             raise
+
+
+class AdministratorManagementView(LoginRequiredMixin, FormView):
+    form_class = AdministratorCreationForm
+    template_name = "accounts/administrator_management.html"
+    success_url = reverse_lazy("accounts:administrator_management")
+
+    def dispatch(self, request, *args, **kwargs):
+        if (
+            request.user.is_authenticated
+            and not request.user.is_superadmin_role
+        ):
+            raise PermissionDenied
+        return super().dispatch(request, *args, **kwargs)
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["administrators"] = User.objects.filter(
+            role=UserRole.ADMIN
+        ).order_by("username")
+        return context
+
+    def form_valid(self, form):
+        administrator = form.save()
+        logger.info("Administrator account created (user_id=%s)", administrator.pk)
+        messages.success(
+            self.request,
+            f"Administrator account for {administrator.username} has been created.",
+        )
+        return super().form_valid(form)
 
 
 class RequiredPasswordChangeView(PasswordChangeView):

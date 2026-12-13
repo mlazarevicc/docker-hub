@@ -10,6 +10,11 @@ urlpatterns = [
     path("register/", views.UserRegistrationView.as_view(), name="register"),
     path("profile/", views.UserProfileView.as_view(), name="profile"),
     path(
+        "administrators/",
+        views.AdministratorManagementView.as_view(),
+        name="administrator_management",
+    ),
+    path(
         "change-password/",
         views.RequiredPasswordChangeView.as_view(),
         name="password_change",
