@@ -5,9 +5,10 @@ from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.views import LoginView, LogoutView, PasswordChangeView
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
+from django.db.models import Q
 from django.shortcuts import redirect
 from django.urls import reverse_lazy
-from django.views.generic import CreateView, FormView, UpdateView
+from django.views.generic import CreateView, FormView, ListView, UpdateView
 
 from .forms import (
     AdministratorCreationForm,
@@ -109,6 +110,32 @@ class AdministratorManagementView(LoginRequiredMixin, FormView):
             f"Administrator account for {administrator.username} has been created.",
         )
         return super().form_valid(form)
+
+
+class RegularUserListView(LoginRequiredMixin, ListView):
+    template_name = "accounts/user_list.html"
+    context_object_name = "regular_users"
+    paginate_by = 25
+
+    def dispatch(self, request, *args, **kwargs):
+        if request.user.is_authenticated and not request.user.is_admin_role:
+            raise PermissionDenied
+        return super().dispatch(request, *args, **kwargs)
+
+    def get_queryset(self):
+        queryset = User.objects.filter(role=UserRole.USER)
+        search_query = self.request.GET.get("q", "").strip()
+        if search_query:
+            queryset = queryset.filter(
+                Q(username__icontains=search_query)
+                | Q(email__icontains=search_query)
+            )
+        return queryset.order_by("username", "pk")
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["search_query"] = self.request.GET.get("q", "").strip()
+        return context
 
 
 class RequiredPasswordChangeView(PasswordChangeView):

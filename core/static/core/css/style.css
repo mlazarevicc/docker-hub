@@ -495,6 +495,88 @@ main {
     font-size: 0.9rem;
 }
 
+.user-directory {
+    display: grid;
+    gap: 1.5rem;
+}
+
+.user-directory-header h1 {
+    margin: 0.25rem 0 0.5rem;
+}
+
+.user-directory-header > p:last-child {
+    margin-bottom: 0;
+    color: #526579;
+}
+
+.user-directory-search {
+    display: grid;
+    gap: 0.5rem;
+}
+
+.user-directory-search label {
+    font-weight: 600;
+}
+
+.user-search-controls {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+}
+
+.user-search-controls input {
+    width: min(100%, 32rem);
+    min-height: 2.75rem;
+    padding: 0.6rem 0.75rem;
+    border: 1px solid #9fb3c8;
+    border-radius: 0.35rem;
+    font: inherit;
+}
+
+.user-search-controls .button {
+    margin-top: 0;
+    border: 0;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.user-directory-empty {
+    padding: 1rem;
+    border: 1px solid #e1e8ef;
+    border-radius: 0.5rem;
+    background: #fff;
+}
+
+.user-pagination {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 1rem;
+}
+
+.user-pagination a,
+.user-pagination span {
+    padding: 0.55rem 0.8rem;
+    border: 1px solid #1c2f44;
+    border-radius: 0.35rem;
+    background: #fff;
+    font-weight: 600;
+    color: #102a43;
+}
+
+.user-pagination span[aria-disabled="true"] {
+    color: #829ab1;
+    background: #f5f7fa;
+}
+
+.user-pagination [aria-current="page"] {
+    border-color: #0759a5;
+    color: #0759a5;
+}
+
 @media (max-width: 36rem) {
     .profile-header {
         flex-wrap: wrap;

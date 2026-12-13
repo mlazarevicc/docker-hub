@@ -20,6 +20,7 @@
                     {% endif %}
                     <li><a href="{% url 'accounts:profile' %}">Profile</a></li>
                     {% if user.is_admin_role %}
+                        <li><a href="{% url 'accounts:user_directory' %}">Users</a></li>
                         <li><a href="/official-repositories/">Official Repositories</a></li>
                         <li><a href="/analytics/">Analytics</a></li>
                     {% endif %}

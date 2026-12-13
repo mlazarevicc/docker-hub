@@ -14,6 +14,7 @@ urlpatterns = [
         views.AdministratorManagementView.as_view(),
         name="administrator_management",
     ),
+    path("users/", views.RegularUserListView.as_view(), name="user_directory"),
     path(
         "change-password/",
         views.RequiredPasswordChangeView.as_view(),
