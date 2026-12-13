@@ -81,9 +81,9 @@ python manage.py bootstrap_superadmin
 The generated password is saved to `passwords/superadmin-password.txt` by
 default. Set `SUPERADMIN_PASSWORD_FILE` to change this path. The file is created
 only when the `superadmin` account is first created and is not logged or
-replaced on later runs. Keep the password file private; the account is marked
-to require a password change, but password-change enforcement is not part of
-this setup task.
+replaced on later runs. Keep the password file private. The account must
+change its password after logging in before it can access the rest of the
+system.
 
 Start the development server after database setup and migrations:
 
