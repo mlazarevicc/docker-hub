@@ -15,8 +15,8 @@ RUN SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(50))')"
     python manage.py collectstatic --noinput
 
 RUN useradd --create-home --uid 10001 appuser \
-    && mkdir -p /app/logs \
-    && chown -R appuser:appuser /app/staticfiles /app/logs
+    && mkdir -p /app/logs /app/log-shipper-state \
+    && chown -R appuser:appuser /app/staticfiles /app/logs /app/log-shipper-state
 USER appuser
 
 EXPOSE 8000
