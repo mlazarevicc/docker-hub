@@ -7,6 +7,7 @@ from django.urls import reverse
 from accounts.models import UserRole
 
 from .models import Repository, Visibility
+from .permissions import RepositoryPermission, get_repository_permission
 
 
 class RepositoryModelTests(TestCase):
@@ -131,3 +132,106 @@ class RepositoryCreationTests(TestCase):
         response = self.client.post(self.url, {"name": "api", "visibility": "invalid"})
         self.assertIn("visibility", response.context["form"].errors)
         self.assertEqual(Repository.objects.count(), 1)
+
+
+class OfficialRepositoryTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        user_model = get_user_model()
+        cls.regular_user = user_model.objects.create_user(username="regular-user")
+        cls.admin = user_model.objects.create_user(username="admin-user", role=UserRole.ADMIN)
+        cls.superadmin = user_model.objects.create_superuser(
+            username="root-admin", role=UserRole.SUPER_ADMIN
+        )
+        cls.list_url = reverse("official_repositories:list")
+        cls.create_url = reverse("official_repositories:create")
+
+    def test_anonymous_and_regular_users_cannot_access_official_workflow(self):
+        login = f"{reverse('accounts:login')}?next={self.list_url}"
+        self.assertRedirects(self.client.get(self.list_url), login)
+        self.assertRedirects(
+            self.client.get(self.create_url),
+            f"{reverse('accounts:login')}?next={self.create_url}",
+        )
+
+        self.client.force_login(self.regular_user)
+        self.assertEqual(self.client.get(self.list_url).status_code, 403)
+        self.assertEqual(self.client.get(self.create_url).status_code, 403)
+        self.assertEqual(
+            self.client.post(
+                self.create_url,
+                {"name": "unapproved", "description": "No", "visibility": "PUBLIC"},
+            ).status_code,
+            403,
+        )
+        self.assertFalse(Repository.objects.exists())
+
+    def test_official_form_does_not_expose_owner_or_official_status(self):
+        self.client.force_login(self.admin)
+
+        response = self.client.get(self.create_url)
+
+        self.assertNotIn("owner", response.context["form"].fields)
+        self.assertNotIn("is_official", response.context["form"].fields)
+
+    def test_each_administrator_role_can_create_public_or_private_official_repositories(self):
+        cases = (
+            (self.admin, "admin-image", Visibility.PUBLIC),
+            (self.superadmin, "system-image", Visibility.PRIVATE),
+        )
+        for administrator, name, visibility in cases:
+            with self.subTest(role=administrator.role, visibility=visibility):
+                self.client.force_login(administrator)
+                response = self.client.post(
+                    self.create_url,
+                    {
+                        "name": name,
+                        "description": "Official image",
+                        "visibility": visibility,
+                        "owner": self.regular_user.pk,
+                        "is_official": "",
+                    },
+                    follow=True,
+                )
+
+                self.assertRedirects(response, self.list_url)
+                self.assertContains(response, f"Official repository {name} created.")
+                repository = Repository.objects.get(name=name)
+                self.assertIsNone(repository.owner)
+                self.assertTrue(repository.is_official)
+                self.assertEqual(repository.description, "Official image")
+                self.assertEqual(repository.visibility, visibility)
+                self.assertEqual(
+                    get_repository_permission(administrator, repository),
+                    RepositoryPermission.ADMIN,
+                )
+
+    def test_duplicate_official_name_is_reported_without_creating_another(self):
+        Repository.objects.create(name="busybox", is_official=True)
+        self.client.force_login(self.admin)
+
+        response = self.client.post(
+            self.create_url,
+            {"name": "busybox", "description": "", "visibility": Visibility.PUBLIC},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("name", response.context["form"].errors)
+        self.assertEqual(
+            Repository.objects.filter(is_official=True, name="busybox").count(),
+            1,
+        )
+
+    def test_official_list_shows_unprefixed_name_and_docker_official_image_badge(self):
+        Repository.objects.create(name="busybox", is_official=True)
+        Repository.objects.create(name="busybox", owner=self.regular_user)
+        self.client.force_login(self.admin)
+
+        response = self.client.get(self.list_url)
+
+        self.assertContains(response, "busybox")
+        self.assertContains(response, "Docker Official Image")
+        self.assertEqual(
+            list(response.context["official_repositories"]),
+            [Repository.objects.get(is_official=True)],
+        )

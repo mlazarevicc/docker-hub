@@ -93,6 +93,10 @@ The super administrator supplies each account's temporary password; new
 administrators must change it at first login before they can access other
 system pages.
 
+Administrators can create public or private official repositories from the
+Official Repositories page. Official repositories have unprefixed names, no
+owner account, and display the Docker Official Image badge.
+
 Start the development server after database setup and migrations:
 
 ```powershell
@@ -369,6 +373,63 @@ project accepted authenticated push and pull. The API listed `v1` and
 `latest` still pulled at the original digest, including after a Compose
 down/up. The combined configuration without the test fragment publishes
 only the application's Nginx port.
+
+Administrators can search these logs from the **Analytics** page. Anonymous
+visitors are sent to login, and non-administrators are denied access. Search
+filters include inclusive after/before date-time bounds, an exact log level,
+and a word or phrase in the message. Results are ordered by Elasticsearch
+relevance, with timestamp as a tie-breaker, and paginated 25 at a time. If
+Elasticsearch is unreachable, the page displays a retry message without
+affecting the rest of the application. The index name defaults to
+`dockerhub-application-logs` and can be changed with `ANALYTICS_LOG_INDEX`.
+
+To run the Analytics search integration test against a real Elasticsearch
+index while the Compose stack is up:
+
+```powershell
+docker compose exec -e ELASTICSEARCH_TEST_URL=http://elasticsearch:9200 web python manage.py test analytics.tests.ElasticsearchAnalyticsSearchIntegrationTests --settings=dockerhub.settings_unit
+```
+
+The test creates and removes a temporary index and verifies date boundaries,
+level and phrase filters, relevance ordering, and authorization.
+
+## Analytics query syntax
+
+The analytics query parser is a pure-Python module and currently produces a
+syntax tree; it does not yet execute searches. Supported criteria are:
+
+```text
+level = warning
+message contains timeout
+message contains "database connection failed"
+date before 2026-12-13T10:00:00Z
+date after 2026-12-13T10:00:00+01:00
+```
+
+Combine criteria with `NOT`, `AND`, `OR`, and parentheses. Operators are
+case-insensitive, and precedence is `NOT`, then `AND`, then `OR`. Field names
+are case-insensitive; level values are normalized to lowercase. Message
+matching words and phrases retains the supplied case and text. Escape a quote
+or backslash inside a quoted phrase with `\"` or `\\`.
+
+Date values must be ISO 8601 timestamps with a date and time; seconds and a
+timezone are optional. A timestamp without a timezone is interpreted as UTC,
+and offset-aware timestamps are converted to UTC in the syntax tree. An empty
+or whitespace-only query parses to `None`. Queries are limited to 4096
+characters and 32 nested parenthesis levels; syntax errors include a
+zero-based position.
+
+For example:
+
+```text
+(level = warning OR level = error) AND message contains "error occured"
+```
+
+Run the standalone parser suite without Django or Elasticsearch setup:
+
+```powershell
+python -m unittest analytics.test_query_parser
+```
 
 ## Tests
 

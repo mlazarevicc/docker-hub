@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+
+{% block title %}Analytics | Docker Hub{% endblock %}
+
+{% block content %}
+    <section class="analytics-page">
+        <h1>Application log analytics</h1>
+        <p>Search application logs by time range, level, or message.</p>
+
+        {% if search_error %}
+            <div class="message message-error" role="alert">{{ search_error }}</div>
+        {% endif %}
+
+        <form class="analytics-search-form" method="get">
+            {% if form.non_field_errors %}
+                <div class="message message-error" role="alert">
+                    {% for error in form.non_field_errors %}{{ error }}{% endfor %}
+                </div>
+            {% endif %}
+            <div class="field">
+                <label for="{{ form.after.id_for_label }}">{{ form.after.label }}</label>
+                {{ form.after }}
+                {{ form.after.errors }}
+            </div>
+            <div class="field">
+                <label for="{{ form.before.id_for_label }}">{{ form.before.label }}</label>
+                {{ form.before }}
+                {{ form.before.errors }}
+            </div>
+            <div class="field">
+                <label for="{{ form.level.id_for_label }}">{{ form.level.label }}</label>
+                {{ form.level }}
+                {{ form.level.errors }}
+            </div>
+            <div class="field analytics-message-field">
+                <label for="{{ form.message.id_for_label }}">{{ form.message.label }}</label>
+                {{ form.message }}
+                {{ form.message.errors }}
+            </div>
+            <button class="button" type="submit">Search logs</button>
+        </form>
+
+        {% if page_obj %}
+            {% if page_obj.paginator.count %}
+                <p class="analytics-result-count">
+                    {{ page_obj.paginator.count }} matching log{{ page_obj.paginator.count|pluralize }}
+                </p>
+                <div class="analytics-results">
+                    {% for result in page_obj %}
+                        <article class="analytics-result">
+                            <p class="analytics-result-meta">
+                                <time datetime="{{ result.timestamp }}">{{ result.timestamp }}</time>
+                                <span class="analytics-level">{{ result.level }}</span>
+                            </p>
+                            <p class="analytics-result-message">{{ result.message }}</p>
+                        </article>
+                    {% endfor %}
+                </div>
+                {% if page_obj.has_other_pages %}
+                    <nav class="pagination" aria-label="Log search pages">
+                        {% if page_obj.has_previous %}
+                            <a href="?{% if filters_query %}{{ filters_query }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">Previous</a>
+                        {% endif %}
+                        <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+                        {% if page_obj.has_next %}
+                            <a href="?{% if filters_query %}{{ filters_query }}&amp;{% endif %}page={{ page_obj.next_page_number }}">Next</a>
+                        {% endif %}
+                    </nav>
+                {% endif %}
+            {% else %}
+                <p class="analytics-result-count">No matching logs found.</p>
+            {% endif %}
+        {% endif %}
+    </section>
+{% endblock %}
