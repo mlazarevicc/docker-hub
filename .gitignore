@@ -14,3 +14,4 @@ __pycache__/
 .coverage
 media/
 staticfiles/
+registry-keys/

@@ -18,6 +18,7 @@ from django.contrib import admin
 from django.urls import include, path
 
 from core import views
+from repositories.registry_token import registry_token
 
 urlpatterns = [
     path('', views.home, name='home'),
@@ -29,6 +30,7 @@ urlpatterns = [
     ),
     path('analytics/', include('analytics.urls')),
     path('admin/', admin.site.urls),
+    path('registry/token', registry_token, name='registry_token'),
 ]
 
 handler403 = 'core.views.permission_denied'
