@@ -6,19 +6,21 @@ from django.contrib.auth.views import LoginView, LogoutView, PasswordChangeView
 from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
 from django.db.models import Q
-from django.shortcuts import redirect
-from django.urls import reverse_lazy
+from django.shortcuts import get_object_or_404, redirect
+from django.urls import reverse, reverse_lazy
+from django.views import View
 from django.views.generic import CreateView, FormView, ListView, UpdateView
 
 from .forms import (
     AdministratorCreationForm,
+    BadgeAssignmentForm,
     EMAIL_ALREADY_EXISTS_ERROR,
     LoginForm,
     PasswordChangeForm,
     RegistrationForm,
     UserProfileForm,
 )
-from .models import User, UserRole
+from .models import PublisherBadge, User, UserRole
 
 
 logger = logging.getLogger(__name__)
@@ -135,7 +137,44 @@ class RegularUserListView(LoginRequiredMixin, ListView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context["search_query"] = self.request.GET.get("q", "").strip()
+        context["badge_choices"] = (("", "None"), *PublisherBadge.choices)
         return context
+
+
+class UserBadgeUpdateView(LoginRequiredMixin, View):
+    def dispatch(self, request, *args, **kwargs):
+        if request.user.is_authenticated and not request.user.is_admin_role:
+            raise PermissionDenied
+        return super().dispatch(request, *args, **kwargs)
+
+    def post(self, request, pk):
+        target = get_object_or_404(User, pk=pk, role=UserRole.USER)
+        form = BadgeAssignmentForm(request.POST)
+        if form.is_valid():
+            old_badge = target.badge
+            new_badge = form.cleaned_data["badge"] or None
+            if old_badge != new_badge:
+                target.badge = new_badge
+                target.save(update_fields=["badge"])
+                logger.info(
+                    "User badge changed (actor_id=%s target_user_id=%s "
+                    "old_badge=%s new_badge=%s)",
+                    request.user.pk,
+                    target.pk,
+                    old_badge or "None",
+                    new_badge or "None",
+                )
+                messages.success(request, f"Badge for {target.username} updated.")
+            else:
+                messages.info(request, f"{target.username} already has that badge.")
+        else:
+            messages.error(request, "Select a valid badge.")
+
+        query_string = request.GET.urlencode()
+        success_url = reverse("accounts:user_directory")
+        if query_string:
+            success_url = f"{success_url}?{query_string}"
+        return redirect(success_url)
 
 
 class RequiredPasswordChangeView(PasswordChangeView):

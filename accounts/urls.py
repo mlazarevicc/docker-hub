@@ -16,6 +16,11 @@ urlpatterns = [
     ),
     path("users/", views.RegularUserListView.as_view(), name="user_directory"),
     path(
+        "users/<int:pk>/badge/",
+        views.UserBadgeUpdateView.as_view(),
+        name="badge_update",
+    ),
+    path(
         "change-password/",
         views.RequiredPasswordChangeView.as_view(),
         name="password_change",
