@@ -283,10 +283,11 @@ docker compose exec -e ELASTICSEARCH_TEST_URL=http://elasticsearch:9200 web pyth
 The test creates and removes a temporary index and verifies date boundaries,
 level and phrase filters, relevance ordering, and authorization.
 
-## Analytics query syntax
+## Analytics logical queries
 
-The analytics query parser is a pure-Python module and currently produces a
-syntax tree; it does not yet execute searches. Supported criteria are:
+Administrators can combine log criteria in the **Logical query** field on the
+Analytics page. The application translates queries to Elasticsearch and returns
+the results in relevance order. Supported criteria are:
 
 ```text
 level = warning
@@ -315,10 +316,28 @@ For example:
 (level = warning OR level = error) AND message contains "error occured"
 ```
 
+`level` is matched exactly, `message contains` uses phrase matching, and date
+comparisons are strict (`before` means earlier than; `after` means later than).
+The query can be combined with the Analytics page's date, level, and message
+filters; those filters are additionally required to match.
+
 Run the standalone parser suite without Django or Elasticsearch setup:
 
 ```powershell
 python -m unittest analytics.test_query_parser
+```
+
+Run the logical query translation and Analytics view tests with:
+
+```powershell
+python manage.py test analytics.tests.LogicalQueryTranslationTests analytics.tests.AnalyticsSearchViewTests
+```
+
+Run the end-to-end logical query tests against a real Elasticsearch index while
+the Compose stack is up:
+
+```powershell
+docker compose exec -e ELASTICSEARCH_TEST_URL=http://elasticsearch:9200 web python manage.py test analytics.tests.ElasticsearchAnalyticsSearchIntegrationTests --settings=dockerhub.settings_unit
 ```
 
 ## Tests
