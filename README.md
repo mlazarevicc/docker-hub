@@ -93,6 +93,10 @@ The super administrator supplies each account's temporary password; new
 administrators must change it at first login before they can access other
 system pages.
 
+Administrators can create public or private official repositories from the
+Official Repositories page. Official repositories have unprefixed names, no
+owner account, and display the Docker Official Image badge.
+
 Start the development server after database setup and migrations:
 
 ```powershell

@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+
+{% block title %}Official repositories | Docker Hub{% endblock %}
+
+{% block content %}
+    <section class="user-directory" aria-labelledby="official-repositories-heading">
+        <header class="user-directory-header">
+            <p class="profile-eyebrow">Repository administration</p>
+            <h1 id="official-repositories-heading">Official repositories</h1>
+            <p>Manage Docker Official Images.</p>
+            <a class="button" href="{% url 'official_repositories:create' %}">Create official repository</a>
+        </header>
+
+        {% if official_repositories %}
+            <div class="admin-table-wrap">
+                <table class="admin-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">Name</th>
+                            <th scope="col">Description</th>
+                            <th scope="col">Visibility</th>
+                            <th scope="col">Badge</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for repository in official_repositories %}
+                            <tr>
+                                <td>{{ repository.name }}</td>
+                                <td>{{ repository.description|default:"No description" }}</td>
+                                <td>{{ repository.get_visibility_display }}</td>
+                                <td>Docker Official Image</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <p class="user-directory-empty">No official repositories have been created.</p>
+        {% endif %}
+    </section>
+{% endblock %}
