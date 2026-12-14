@@ -6,7 +6,7 @@ from django.contrib.auth.forms import (
 )
 from django.core.exceptions import ValidationError
 
-from .models import User, UserRole
+from .models import PublisherBadge, User, UserRole
 
 
 EMAIL_ALREADY_EXISTS_ERROR = "An account with this email address already exists."
@@ -84,7 +84,15 @@ class UserProfileForm(forms.ModelForm):
 
     def clean_email(self):
         return _validate_unique_email(self.cleaned_data["email"], self.instance)
-      
+
+
+class BadgeAssignmentForm(forms.Form):
+    badge = forms.ChoiceField(
+        choices=(("", "None"), *PublisherBadge.choices),
+        required=False,
+    )
+
+
 class PasswordChangeForm(DjangoPasswordChangeForm):
     def save(self, commit=True):
         user = super().save(commit=False)

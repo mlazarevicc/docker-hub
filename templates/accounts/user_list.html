@@ -35,6 +35,7 @@
                             <th scope="col">Username</th>
                             <th scope="col">Email</th>
                             <th scope="col">Badge</th>
+                            <th scope="col">Change badge</th>
                             <th scope="col">Registered</th>
                         </tr>
                     </thead>
@@ -44,6 +45,27 @@
                                 <td>{{ listed_user.username }}</td>
                                 <td>{{ listed_user.email|default:"Not provided" }}</td>
                                 <td>{{ listed_user.get_badge_display|default:"None" }}</td>
+                                <td>
+                                    <form
+                                        class="user-badge-form"
+                                        method="post"
+                                        action="{% url 'accounts:badge_update' listed_user.pk %}?q={{ search_query|urlencode }}&amp;page={{ page_obj.number }}"
+                                    >
+                                        {% csrf_token %}
+                                        <label class="visually-hidden" for="badge-{{ listed_user.pk }}">
+                                            Badge for {{ listed_user.username }}
+                                        </label>
+                                        <select id="badge-{{ listed_user.pk }}" name="badge">
+                                            {% for badge_value, badge_label in badge_choices %}
+                                                <option
+                                                    value="{{ badge_value }}"
+                                                    {% if listed_user.badge == badge_value %}selected{% endif %}
+                                                >{{ badge_label }}</option>
+                                            {% endfor %}
+                                        </select>
+                                        <button class="button" type="submit">Save</button>
+                                    </form>
+                                </td>
                                 <td>
                                     <time datetime="{{ listed_user.date_joined|date:'c' }}">
                                         {{ listed_user.date_joined|date:"DATETIME_FORMAT" }}
