@@ -23,6 +23,7 @@ urlpatterns = [
     path('', views.home, name='home'),
     path('', include('accounts.urls')),
     path('repositories/', include('repositories.urls')),
+    path('analytics/', include('analytics.urls')),
     path('admin/', admin.site.urls),
 ]
 
