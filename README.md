@@ -304,6 +304,46 @@ persists in `harbor_registry_data`, and Harbor keeps its database and signing
 keys in the installer data directory. The application Nginx will route registry
 traffic once application authentication and authorization are integrated.
 
+### Portal credentials for Docker CLI
+
+Generate the token signing files on the Docker host with OpenSSL. Use a new
+directory outside the checkout. The private PEM must be readable by the
+Django container user (UID 10001 on Linux) and kept private. Harbor receives
+only the public certificate.
+
+```bash
+KEYS="$HOME/dockerhub-registry-keys"
+sh scripts/generate_registry_keys.sh "$KEYS"
+sudo chown 10001 "$KEYS/signing-key.pem"
+```
+
+To enable the registry gateway, prepare Harbor as described above and generate
+the Compose fragment with a public HTTPS origin and an appropriate TLS
+certificate and private key. The TLS files are separate from the JWT signing
+files. Add the registry hostname to `ALLOWED_HOSTS`.
+
+```bash
+python3 scripts/harbor_compose.py "$HARBOR_HOME" \
+  --token-origin https://registry.example.com --token-keys "$KEYS" \
+  --tls-cert /path/to/fullchain.pem --tls-key /path/to/tls-key.pem \
+  > "$HARBOR_HOME/portal.compose.json"
+docker compose -f docker-compose.yml -f "$HARBOR_HOME/portal.compose.json" up -d --build
+docker login registry.example.com -u YOUR_PORTAL_USERNAME
+```
+
+For an isolated local test, use `--token-origin http://127.0.0.1:5081` and omit
+the TLS arguments. The generated gateway binds that port to loopback only.
+Use `docker login 127.0.0.1:5081 -u YOUR_PORTAL_USERNAME` and enter the portal
+password at the prompt. The ordinary application HTTP listener does not serve
+the token endpoint. Keep the loopback configuration out of releases.
+
+The gateway routes `/v2/` to Harbor's registry backend and token requests to
+Django. It issues five-minute tokens with zero repository permissions until
+issue 20 implements scope authorization. A correct portal password allows
+login. An incorrect password or a pending mandatory password change is
+rejected. Use the original internal Harbor configuration for the prior
+push/pull proof of concept.
+
 ### Isolated compatibility check
 
 On a disposable Linux Docker host, create a third Compose fragment **outside

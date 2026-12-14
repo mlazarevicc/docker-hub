@@ -53,6 +53,13 @@ ALLOWED_HOSTS = [
 ]
 
 
+# Nginx replaces the forwarded protocol header before sending requests to Django.
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+REGISTRY_TOKEN_KEY_FILE = os.environ.get("REGISTRY_TOKEN_KEY_FILE")
+REGISTRY_TOKEN_ISSUER = "django-registry"
+REGISTRY_TOKEN_SERVICE = "harbor-registry"
+REGISTRY_TOKEN_ALLOW_LOCAL_HTTP = _environment_flag("REGISTRY_TOKEN_ALLOW_LOCAL_HTTP")
+
 # Application definition
 
 INSTALLED_APPS = [
