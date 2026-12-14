@@ -264,6 +264,25 @@ docker compose exec -e ELASTICSEARCH_TEST_URL=http://elasticsearch:9200 log-ship
 The test creates and removes a uniquely named test index and covers ingestion,
 restart deduplication, and retry after a transient failure.
 
+Administrators can search these logs from the **Analytics** page. Anonymous
+visitors are sent to login, and non-administrators are denied access. Search
+filters include inclusive after/before date-time bounds, an exact log level,
+and a word or phrase in the message. Results are ordered by Elasticsearch
+relevance, with timestamp as a tie-breaker, and paginated 25 at a time. If
+Elasticsearch is unreachable, the page displays a retry message without
+affecting the rest of the application. The index name defaults to
+`dockerhub-application-logs` and can be changed with `ANALYTICS_LOG_INDEX`.
+
+To run the Analytics search integration test against a real Elasticsearch
+index while the Compose stack is up:
+
+```powershell
+docker compose exec -e ELASTICSEARCH_TEST_URL=http://elasticsearch:9200 web python manage.py test analytics.tests.ElasticsearchAnalyticsSearchIntegrationTests --settings=dockerhub.settings_unit
+```
+
+The test creates and removes a temporary index and verifies date boundaries,
+level and phrase filters, relevance ordering, and authorization.
+
 ## Analytics query syntax
 
 The analytics query parser is a pure-Python module and currently produces a
