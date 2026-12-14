@@ -17,7 +17,8 @@ from .log_shipping import (
     ElasticsearchLogShipper,
     LogShippingError,
 )
-from .search import RESULTS_PER_PAGE
+from .query_parser import parse_query
+from .search import RESULTS_PER_PAGE, build_logical_query
 
 
 def make_log_line(message, *, level="INFO", timestamp="2026-12-13T10:00:00+00:00"):
@@ -166,6 +167,71 @@ class AnalyticsSearchViewTests(TestCase):
             [{"match_phrase": {"message": "database connection"}}],
         )
 
+    def test_logical_query_is_translated_and_combined_with_existing_filters(self):
+        self.client.force_login(self.admin)
+
+        response = self.client.get(
+            "/analytics/",
+            {
+                "query": '(level = warning OR level = error) AND '
+                'message contains "error occured"',
+                "after": "2026-12-13T10:00",
+                "message": "application",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        query = self.search_client.search.call_args.kwargs["query"]
+        self.assertEqual(
+            query,
+            {
+                "bool": {
+                    "filter": [
+                        {
+                            "range": {
+                                "timestamp": {
+                                    "gte": "2026-12-13T10:00:00+00:00",
+                                }
+                            }
+                        }
+                    ],
+                    "must": [
+                        {"match_phrase": {"message": "application"}},
+                        {
+                            "bool": {
+                                "must": [
+                                    {
+                                        "bool": {
+                                            "should": [
+                                                {"term": {"level": "WARNING"}},
+                                                {"term": {"level": "ERROR"}},
+                                            ],
+                                            "minimum_should_match": 1,
+                                        }
+                                    },
+                                    {
+                                        "match_phrase": {
+                                            "message": "error occured"
+                                        }
+                                    },
+                                ]
+                            }
+                        },
+                    ],
+                }
+            },
+        )
+
+    def test_invalid_logical_query_shows_positioned_error_without_searching(self):
+        self.client.force_login(self.admin)
+
+        response = self.client.get("/analytics/", {"query": "level contains error"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "position 6.")
+        self.assertTrue(response.context["form"].has_error("query"))
+        self.search_client.search.assert_not_called()
+
     def test_reversed_date_range_is_reported_without_searching(self):
         self.client.force_login(self.admin)
 
@@ -276,6 +342,36 @@ class ElasticsearchAnalyticsSearchIntegrationTests(TestCase):
                 "ERROR",
                 "database error",
             ),
+            (
+                "query-warning-phrase",
+                "2026-01-01T11:00:00+00:00",
+                "WARNING",
+                "error occured during operation",
+            ),
+            (
+                "query-error-phrase",
+                "2026-01-01T13:00:00+00:00",
+                "ERROR",
+                "error occured during operation",
+            ),
+            (
+                "query-info-phrase",
+                "2026-01-01T14:00:00+00:00",
+                "INFO",
+                "error occured during operation",
+            ),
+            (
+                "query-warning-other-phrase",
+                "2026-01-01T15:00:00+00:00",
+                "WARNING",
+                "error occurred during operation",
+            ),
+            (
+                "query-routine-error",
+                "2026-01-01T16:00:00+00:00",
+                "ERROR",
+                "routine maintenance",
+            ),
         ):
             self.elasticsearch.index(
                 index=self.index,
@@ -338,6 +434,135 @@ class ElasticsearchAnalyticsSearchIntegrationTests(TestCase):
         )
         self.assertEqual(results[0]["timestamp"], "2026-01-01T12:00:00+00:00")
         self.assertGreater(results[0]["score"], results[1]["score"])
+
+    def test_logical_query_example_matches_phrase_and_level_with_or_semantics(self):
+        admin = User.objects.create_user(
+            username="logical-query-admin",
+            password="example-password",
+            role=UserRole.ADMIN,
+        )
+        self.client.force_login(admin)
+
+        response = self.client.get(
+            "/analytics/",
+            {
+                "query": '(level = warning OR level = error) AND '
+                'message contains "error occured"',
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        results = response.context["page_obj"].object_list
+        self.assertEqual(
+            {item["message"] for item in results},
+            {"error occured during operation"},
+        )
+        self.assertEqual([item["level"] for item in results], ["ERROR", "WARNING"])
+
+    def test_logical_query_nested_not_and_date_ranges_match_known_fixtures(self):
+        admin = User.objects.create_user(
+            username="nested-query-admin",
+            password="example-password",
+            role=UserRole.ADMIN,
+        )
+        self.client.force_login(admin)
+
+        response = self.client.get(
+            "/analytics/",
+            {
+                "query": "NOT (level = warning OR message contains routine) "
+                "AND date after 2026-01-01T10:00:00Z "
+                "AND date before 2026-01-02T00:00:00Z",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        results = response.context["page_obj"].object_list
+        self.assertEqual(
+            {item["message"] for item in results},
+            {"database error", "error occured during operation"},
+        )
+        self.assertEqual({item["level"] for item in results}, {"ERROR", "INFO"})
+
+    def test_invalid_logical_query_displays_error_against_real_index(self):
+        admin = User.objects.create_user(
+            username="invalid-query-admin",
+            password="example-password",
+            role=UserRole.ADMIN,
+        )
+        self.client.force_login(admin)
+
+        response = self.client.get("/analytics/", {"query": "unknown = value"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Unknown field 'unknown' at position 0.")
+        self.assertTrue(response.context["form"].has_error("query"))
+        self.assertIsNone(response.context["page_obj"])
+
+
+class LogicalQueryTranslationTests(SimpleTestCase):
+    def test_translates_criteria_to_term_phrase_and_strict_range_clauses(self):
+        self.assertEqual(
+            build_logical_query(parse_query("level = warning")),
+            {"term": {"level": "WARNING"}},
+        )
+        self.assertEqual(
+            build_logical_query(parse_query('message contains "disk full"')),
+            {"match_phrase": {"message": "disk full"}},
+        )
+        self.assertEqual(
+            build_logical_query(parse_query("date before 2026-01-02T03:04:05Z")),
+            {"range": {"timestamp": {"lt": "2026-01-02T03:04:05+00:00"}}},
+        )
+        self.assertEqual(
+            build_logical_query(parse_query("date after 2026-01-02T03:04:05Z")),
+            {"range": {"timestamp": {"gt": "2026-01-02T03:04:05+00:00"}}},
+        )
+
+    def test_translates_nested_or_and_negation_with_explicit_boolean_semantics(self):
+        expression = parse_query(
+            "NOT (level = warning OR "
+            "(message contains timeout AND date after 2026-01-01T00:00:00Z))"
+        )
+
+        self.assertEqual(
+            build_logical_query(expression),
+            {
+                "bool": {
+                    "must_not": [
+                        {
+                            "bool": {
+                                "should": [
+                                    {"term": {"level": "WARNING"}},
+                                    {
+                                        "bool": {
+                                            "must": [
+                                                {
+                                                    "match_phrase": {
+                                                        "message": "timeout"
+                                                    }
+                                                },
+                                                {
+                                                    "range": {
+                                                        "timestamp": {
+                                                            "gt": (
+                                                                "2026-01-01T00:00:00"
+                                                                "+00:00"
+                                                            )
+                                                        }
+                                                    }
+                                                },
+                                            ]
+                                        }
+                                    },
+                                ],
+                                "minimum_should_match": 1,
+                            }
+                        }
+                    ]
+                }
+            },
+        )
 
 
 class ElasticsearchLogShipperTests(SimpleTestCase):

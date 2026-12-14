@@ -5,7 +5,7 @@
 {% block content %}
     <section class="analytics-page">
         <h1>Application log analytics</h1>
-        <p>Search application logs by time range, level, or message.</p>
+        <p>Search application logs using filters or a logical query.</p>
 
         {% if search_error %}
             <div class="message message-error" role="alert">{{ search_error }}</div>
@@ -17,6 +17,14 @@
                     {% for error in form.non_field_errors %}{{ error }}{% endfor %}
                 </div>
             {% endif %}
+            <div class="field analytics-query-field">
+                <label for="{{ form.query.id_for_label }}">{{ form.query.label }}</label>
+                {{ form.query }}
+                {% if form.query.help_text %}
+                    <span class="helptext">{{ form.query.help_text }}</span>
+                {% endif %}
+                {{ form.query.errors }}
+            </div>
             <div class="field">
                 <label for="{{ form.after.id_for_label }}">{{ form.after.label }}</label>
                 {{ form.after }}

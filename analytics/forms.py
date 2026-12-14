@@ -1,5 +1,8 @@
 from django import forms
+from django.core.exceptions import ValidationError
 from django.utils import timezone
+
+from .query_parser import MAX_QUERY_LENGTH, QuerySyntaxError, parse_query
 
 
 LOG_LEVEL_CHOICES = (
@@ -13,6 +16,17 @@ LOG_LEVEL_CHOICES = (
 
 
 class LogSearchForm(forms.Form):
+    query = forms.CharField(
+        required=False,
+        max_length=MAX_QUERY_LENGTH,
+        label="Logical query",
+        help_text=(
+            'Examples: level = warning AND message contains timeout; '
+            '(level = warning OR level = error) AND '
+            'message contains "error occured"'
+        ),
+        widget=forms.Textarea(attrs={"rows": 3}),
+    )
     after = forms.DateTimeField(
         required=False,
         label="After",
@@ -42,6 +56,12 @@ class LogSearchForm(forms.Form):
         strip=True,
         label="Message contains",
     )
+
+    def clean_query(self):
+        try:
+            return parse_query(self.cleaned_data["query"])
+        except QuerySyntaxError as error:
+            raise ValidationError(str(error)) from error
 
     def clean(self):
         cleaned_data = super().clean()

@@ -242,7 +242,8 @@ main {
 }
 
 .analytics-search-form select,
-.analytics-search-form input {
+.analytics-search-form input,
+.analytics-search-form textarea {
     width: 100%;
     min-width: 0;
     padding: 0.6rem 0.75rem;
@@ -250,6 +251,14 @@ main {
     border-radius: 0.35rem;
     background: #fff;
     font: inherit;
+}
+
+.analytics-query-field {
+    grid-column: 1 / -1;
+}
+
+.analytics-search-form textarea {
+    resize: vertical;
 }
 
 .analytics-search-form .button {
