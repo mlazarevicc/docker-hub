@@ -6,14 +6,18 @@ from pathlib import Path
 from unittest.mock import Mock
 from uuid import uuid4
 
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase, override_settings
 from elasticsearch import Elasticsearch
+from elasticsearch.exceptions import TransportError
+
+from accounts.models import User, UserRole
 
 from .log_shipping import (
     LOG_MAPPING,
     ElasticsearchLogShipper,
     LogShippingError,
 )
+from .search import RESULTS_PER_PAGE
 
 
 def make_log_line(message, *, level="INFO", timestamp="2026-12-13T10:00:00+00:00"):
@@ -35,6 +39,305 @@ def successful_bulk(operations):
             for _ in range(len(operations) // 2)
         ]
     }
+
+
+def search_response(*, total=1, sources=None):
+    sources = sources or [
+        {
+            "timestamp": "2026-12-13T10:00:00+00:00",
+            "level": "ERROR",
+            "message": "database connection failed",
+        }
+    ]
+    return {
+        "hits": {
+            "total": {"value": total, "relation": "eq"},
+            "hits": [
+                {"_id": str(index), "_score": 1.0, "_source": source}
+                for index, source in enumerate(sources)
+            ],
+        }
+    }
+
+
+@override_settings(ROOT_URLCONF="dockerhub.urls")
+class AnalyticsSearchViewTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_user(
+            username="analytics-admin",
+            password="example-password",
+            role=UserRole.ADMIN,
+        )
+        self.search_client = Mock()
+        self.search_client.search.return_value = search_response()
+        self.client_factory = self.enterContext(
+            unittest.mock.patch(
+                "analytics.views.Elasticsearch",
+                return_value=self.search_client,
+            )
+        )
+
+    def test_anonymous_user_is_redirected_to_login(self):
+        response = self.client.get("/analytics/")
+
+        self.assertRedirects(
+            response,
+            "/login/?next=/analytics/",
+            fetch_redirect_response=False,
+        )
+        self.client_factory.assert_not_called()
+
+    def test_non_admin_user_gets_forbidden(self):
+        user = User.objects.create_user(
+            username="analytics-user",
+            password="example-password",
+            role=UserRole.USER,
+        )
+        self.client.force_login(user)
+
+        response = self.client.get("/analytics/")
+
+        self.assertEqual(response.status_code, 403)
+        self.client_factory.assert_not_called()
+
+    def test_admin_and_superadmin_can_search_logs(self):
+        for user in (
+            self.admin,
+            User.objects.create_superuser(
+                username="analytics-superadmin",
+                password="example-password",
+                role=UserRole.SUPER_ADMIN,
+            ),
+        ):
+            with self.subTest(role=user.role):
+                self.client.force_login(user)
+
+                response = self.client.get("/analytics/")
+
+                self.assertEqual(response.status_code, 200)
+                self.assertTemplateUsed(response, "analytics/log_search.html")
+                self.assertContains(response, "database connection failed")
+
+    def test_date_range_filters_use_inclusive_utc_bounds(self):
+        self.client.force_login(self.admin)
+
+        response = self.client.get(
+            "/analytics/",
+            {
+                "after": "2026-12-13T10:00",
+                "before": "2026-12-13T12:30",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        query = self.search_client.search.call_args.kwargs["query"]
+        self.assertEqual(
+            query["bool"]["filter"],
+            [
+                {
+                    "range": {
+                        "timestamp": {
+                            "gte": "2026-12-13T10:00:00+00:00",
+                            "lte": "2026-12-13T12:30:00+00:00",
+                        }
+                    }
+                }
+            ],
+        )
+
+    def test_level_filter_uses_exact_keyword_match(self):
+        self.client.force_login(self.admin)
+
+        response = self.client.get("/analytics/", {"level": "WARNING"})
+
+        self.assertEqual(response.status_code, 200)
+        query = self.search_client.search.call_args.kwargs["query"]
+        self.assertEqual(query["bool"]["filter"], [{"term": {"level": "WARNING"}}])
+
+    def test_message_filter_uses_phrase_search(self):
+        self.client.force_login(self.admin)
+
+        response = self.client.get("/analytics/", {"message": "database connection"})
+
+        self.assertEqual(response.status_code, 200)
+        query = self.search_client.search.call_args.kwargs["query"]
+        self.assertEqual(
+            query["bool"]["must"],
+            [{"match_phrase": {"message": "database connection"}}],
+        )
+
+    def test_reversed_date_range_is_reported_without_searching(self):
+        self.client.force_login(self.admin)
+
+        response = self.client.get(
+            "/analytics/",
+            {
+                "after": "2026-12-13T12:30",
+                "before": "2026-12-13T10:00",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.context["form"].has_error("before"))
+        self.search_client.search.assert_not_called()
+
+    def test_results_are_sorted_by_score_and_paginated(self):
+        sources = [
+            {
+                "timestamp": "2026-12-13T10:00:00+00:00",
+                "level": "INFO",
+                "message": f"log entry {index}",
+            }
+            for index in range(RESULTS_PER_PAGE)
+        ]
+        self.search_client.search.return_value = search_response(
+            total=RESULTS_PER_PAGE + 1,
+            sources=sources,
+        )
+        self.client.force_login(self.admin)
+
+        response = self.client.get("/analytics/?page=2")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["page_obj"].number, 2)
+        self.assertTrue(response.context["page_obj"].has_previous())
+        self.assertEqual(self.search_client.search.call_args.kwargs["from_"], RESULTS_PER_PAGE)
+        self.assertEqual(
+            self.search_client.search.call_args.kwargs["sort"][0],
+            {"_score": {"order": "desc"}},
+        )
+
+    def test_unavailable_elasticsearch_shows_message(self):
+        self.search_client.search.side_effect = TransportError("Elasticsearch unavailable")
+        self.client.force_login(self.admin)
+
+        response = self.client.get("/analytics/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Log search is temporarily unavailable.")
+        self.assertIsNone(response.context["page_obj"])
+
+
+@unittest.skipUnless(
+    os.environ.get("ELASTICSEARCH_TEST_URL"),
+    "Set ELASTICSEARCH_TEST_URL to run Elasticsearch analytics integration tests.",
+)
+class ElasticsearchAnalyticsSearchIntegrationTests(TestCase):
+    def setUp(self):
+        self.index = f"dockerhub-analytics-test-{uuid4().hex}"
+        self.elasticsearch_url = os.environ["ELASTICSEARCH_TEST_URL"]
+        self.elasticsearch = Elasticsearch(
+            self.elasticsearch_url,
+            request_timeout=5,
+            max_retries=0,
+        )
+        self.settings_override = override_settings(
+            ELASTICSEARCH_URL=self.elasticsearch_url,
+            ANALYTICS_LOG_INDEX=self.index,
+        )
+        self.settings_override.enable()
+        self.addCleanup(self.settings_override.disable)
+        self.addCleanup(self.elasticsearch.close)
+        self.elasticsearch.indices.create(index=self.index, mappings=LOG_MAPPING)
+        for document_id, timestamp, level, message in (
+            (
+                "before-boundary",
+                "2026-01-01T09:59:59+00:00",
+                "WARNING",
+                "database error",
+            ),
+            (
+                "lower-boundary",
+                "2026-01-01T10:00:00+00:00",
+                "WARNING",
+                "database error",
+            ),
+            (
+                "high-relevance",
+                "2026-01-01T12:00:00+00:00",
+                "WARNING",
+                "database error database error database error",
+            ),
+            (
+                "upper-boundary",
+                "2026-01-02T00:00:00+00:00",
+                "WARNING",
+                "database error",
+            ),
+            (
+                "after-boundary",
+                "2026-01-02T00:00:01+00:00",
+                "WARNING",
+                "database error",
+            ),
+            (
+                "wrong-level",
+                "2026-01-01T12:00:00+00:00",
+                "ERROR",
+                "database error",
+            ),
+        ):
+            self.elasticsearch.index(
+                index=self.index,
+                id=document_id,
+                document={
+                    "timestamp": timestamp,
+                    "level": level,
+                    "message": message,
+                    "logger": "analytics.integration",
+                    "event_id": document_id,
+                    "log_file": "application.log",
+                },
+            )
+        self.elasticsearch.indices.refresh(index=self.index)
+
+    def tearDown(self):
+        self.elasticsearch.indices.delete(index=self.index, ignore_unavailable=True)
+
+    def test_real_search_enforces_access_and_filters_boundaries_by_relevance(self):
+        anonymous_response = self.client.get("/analytics/")
+        self.assertRedirects(
+            anonymous_response,
+            "/login/?next=/analytics/",
+            fetch_redirect_response=False,
+        )
+
+        regular_user = User.objects.create_user(
+            username="real-search-user",
+            password="example-password",
+            role=UserRole.USER,
+        )
+        self.client.force_login(regular_user)
+        self.assertEqual(self.client.get("/analytics/").status_code, 403)
+
+        admin = User.objects.create_user(
+            username="real-search-admin",
+            password="example-password",
+            role=UserRole.ADMIN,
+        )
+        self.client.force_login(admin)
+        response = self.client.get(
+            "/analytics/",
+            {
+                "after": "2026-01-01T10:00",
+                "before": "2026-01-02T00:00",
+                "level": "WARNING",
+                "message": "database error",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        results = response.context["page_obj"].object_list
+        self.assertEqual(
+            {result["timestamp"] for result in results},
+            {
+                "2026-01-01T10:00:00+00:00",
+                "2026-01-01T12:00:00+00:00",
+                "2026-01-02T00:00:00+00:00",
+            },
+        )
+        self.assertEqual(results[0]["timestamp"], "2026-01-01T12:00:00+00:00")
+        self.assertGreater(results[0]["score"], results[1]["score"])
 
 
 class ElasticsearchLogShipperTests(SimpleTestCase):
