@@ -264,6 +264,112 @@ docker compose exec -e ELASTICSEARCH_TEST_URL=http://elasticsearch:9200 log-ship
 The test creates and removes a uniquely named test index and covers ingestion,
 restart deduplication, and retry after a transient failure.
 
+## Self-hosted Harbor
+
+Harbor v2.15.5 is pinned for the local integration. Harbor needs at least 2 CPU
+cores, 4 GB RAM and 40 GB of disk on a Linux Docker host (8 GB RAM recommended
+for Harbor alone). Allocate additional resources for Django, PostgreSQL, Redis
+and Elasticsearch if you run the full stack.
+
+1. Download and verify the official **v2.15.5 online installer** from
+   https://github.com/goharbor/harbor/releases/tag/v2.15.5. Extract it outside the
+   application checkout on the Linux Docker host. Copy `harbor.yml.tmpl` to
+   `harbor.yml` and set unique values for `harbor_admin_password` and the
+   internal database password. Set `data_volume` to a dedicated persistent
+   directory. Keep the installer's internal database and cache enabled. For
+   the isolated local proof use `hostname: harbor-poc.test`,
+   `external_url: http://127.0.0.1:5080` and `http.port: 5080`. Remove the
+   `https` block. For the internal stack, configure the private Harbor proxy
+   origin rather than the test loopback URL. Keep the configuration and generated secrets
+   outside version control.
+2. Run `sudo ./prepare` from the Harbor installer directory. Use the generated
+   configuration with the commands below. The installer-generated Compose file
+   publishes ports on its own, so use it as input to the converter.
+3. From this repository's root on the same host, run the following commands.
+   Set `HARBOR_HOME` to the absolute installer directory.
+
+   ```bash
+   python3 scripts/harbor_compose.py "$HARBOR_HOME" > "$HARBOR_HOME/internal.compose.json"
+   docker compose -f docker-compose.yml -f "$HARBOR_HOME/internal.compose.json" config --quiet
+   docker compose -f docker-compose.yml -f "$HARBOR_HOME/internal.compose.json" up -d
+   ```
+
+Both stacks run under one Compose project. Harbor's proxy and registry only
+join the internal Harbor network, with no published host ports. Image data
+persists in `harbor_registry_data`, and Harbor keeps its database and signing
+keys in the installer data directory. The application Nginx will route registry
+traffic once application authentication and authorization are integrated.
+
+### Isolated compatibility check
+
+On a disposable Linux Docker host, create a third Compose fragment **outside
+the repository** with the following settings. This temporarily exposes only
+Harbor's own Nginx proxy on the test host's loopback address.
+
+```yaml
+services:
+  proxy:
+    networks:
+      poc: {}
+    ports:
+      - "127.0.0.1:5080:8080"
+networks:
+  poc: {}
+```
+
+Start only the Harbor services in a dedicated Compose project. Use a fresh
+installer data directory for the test and pass the third fragment last.
+
+```bash
+poc=(docker compose -p harbor-poc -f docker-compose.yml
+     -f "$HARBOR_HOME/internal.compose.json" -f "$HARBOR_HOME/poc.compose.yml")
+"${poc[@]}" up -d proxy registryctl jobservice
+```
+
+Sign in to Harbor locally and create a **private** project named `poc`. Verify
+that an unauthenticated request to `http://127.0.0.1:5080/v2/` receives a
+`401` challenge. Then sign in to the registry
+using `docker login 127.0.0.1:5080 -u admin` (enter the password at the prompt).
+Use these commands with a disposable image.
+
+```bash
+image=127.0.0.1:5080/poc/smoke
+docker pull alpine:3.23
+docker tag alpine:3.23 "$image:v1"
+docker tag alpine:3.23 "$image:latest"
+docker push "$image:v1"
+docker push "$image:latest"
+docker pull "$image:v1"
+docker pull "$image:latest"
+```
+
+List artifacts and tags and confirm that both tag names belong to the **same**
+digest. Set `digest` to that digest before running the DELETE command. Curl
+prompts for the Harbor password.
+
+```bash
+api=http://127.0.0.1:5080/api/v2.0/projects/poc/repositories/smoke/artifacts
+curl --fail-with-body -u admin "$api?with_tag=true"
+curl --fail-with-body -u admin -X DELETE "$api/$digest/tags/v1"
+curl --fail-with-body -u admin "$api?with_tag=true"
+```
+
+Check that the final list contains `latest` with the original digest and omits
+`v1`. From a fresh client image cache, confirm that
+`docker pull "$image:latest"` succeeds and `docker pull "$image:v1"` fails with
+a missing manifest. Run `"${poc[@]}" down` and then start the same services
+again with `"${poc[@]}" up -d proxy registryctl jobservice`. Confirm that
+`latest` still pulls. Stop the isolated project with `"${poc[@]}" down`.
+Keep the loopback fragment out of release configuration.
+
+Verified locally with Harbor v2.15.5 and Docker Desktop's Linux engine
+(Docker Engine 29.1.3, 8 vCPUs and about 7.6 GiB RAM allocated). The private
+project accepted authenticated push and pull. The API listed `v1` and
+`latest` on the same digest. After deleting `v1`, its pull failed and
+`latest` still pulled at the original digest, including after a Compose
+down/up. The combined configuration without the test fragment publishes
+only the application's Nginx port.
+
 ## Tests
 
 Run the fast suite without PostgreSQL or Redis:
