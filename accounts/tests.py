@@ -17,7 +17,12 @@ from django.urls import include, path
 
 from core.views import home
 
-from .forms import AdministratorCreationForm, RegistrationForm, UserProfileForm
+from .forms import (
+    AdministratorCreationForm,
+    BadgeAssignmentForm,
+    RegistrationForm,
+    UserProfileForm,
+)
 from .models import BOOTSTRAP_USERNAME, PublisherBadge, User, UserRole
 
 
@@ -235,6 +240,21 @@ class UserProfileFormTests(TestCase):
         )
         self.assertTrue(unchanged_case.is_valid(), unchanged_case.errors)
         self.assertEqual(other_user.email, "taken@example.com")
+
+
+class BadgeAssignmentFormTests(TestCase):
+    def test_accepts_each_badge_and_none(self):
+        for value in ("VERIFIED_PUBLISHER", "SPONSORED_OSS", ""):
+            with self.subTest(value=value):
+                form = BadgeAssignmentForm({"badge": value})
+                self.assertTrue(form.is_valid(), form.errors)
+                self.assertEqual(form.cleaned_data["badge"], value)
+
+    def test_rejects_unknown_badges(self):
+        form = BadgeAssignmentForm({"badge": "ADMIN"})
+
+        self.assertFalse(form.is_valid())
+        self.assertIn("badge", form.errors)
 
 
 class AdministratorCreationFormTests(TestCase):
@@ -971,6 +991,89 @@ class RegularUserListIntegrationTests(TestCase):
         self.assertContains(response, str(self.regular_user.date_joined.year))
         self.assertNotContains(response, "directory-admin")
         self.assertNotContains(response, "directory-superadmin")
+        self.assertContains(response, 'name="badge"')
+        self.assertContains(response, "Verified Publisher")
+        self.assertContains(response, "Sponsored OSS")
+
+    def test_admin_can_assign_replace_and_remove_badges_with_audit_logs(self):
+        self.client.force_login(self.admin)
+        changes = (
+            ("VERIFIED_PUBLISHER", None, "VERIFIED_PUBLISHER"),
+            ("SPONSORED_OSS", "VERIFIED_PUBLISHER", "SPONSORED_OSS"),
+            ("", "SPONSORED_OSS", "None"),
+        )
+
+        for badge, old_badge, new_badge in changes:
+            with self.subTest(badge=badge):
+                with self.assertLogs("accounts.views", level="INFO") as logs:
+                    response = self.client.post(
+                        f"/users/{self.regular_user.pk}/badge/"
+                        "?q=directory-owner&page=2",
+                        {"badge": badge},
+                    )
+
+                self.assertRedirects(
+                    response,
+                    "/users/?q=directory-owner&page=2",
+                    fetch_redirect_response=False,
+                )
+                self.regular_user.refresh_from_db()
+                expected_badge = badge or None
+                self.assertEqual(self.regular_user.badge, expected_badge)
+                log_message = "\n".join(logs.output)
+                self.assertIn(f"actor_id={self.admin.pk}", log_message)
+                self.assertIn(
+                    f"target_user_id={self.regular_user.pk}", log_message
+                )
+                self.assertIn(f"old_badge={old_badge or 'None'}", log_message)
+                self.assertIn(f"new_badge={new_badge}", log_message)
+
+    def test_regular_users_cannot_change_their_own_or_other_badges(self):
+        target = User.objects.get(username="directory-user-07")
+        self.client.force_login(self.regular_user)
+
+        own_response = self.client.post(
+            f"/users/{self.regular_user.pk}/badge/",
+            {"badge": "VERIFIED_PUBLISHER"},
+        )
+        other_response = self.client.post(
+            f"/users/{target.pk}/badge/",
+            {"badge": "SPONSORED_OSS"},
+        )
+
+        self.assertEqual(own_response.status_code, 403)
+        self.assertEqual(other_response.status_code, 403)
+        self.regular_user.refresh_from_db()
+        target.refresh_from_db()
+        self.assertIsNone(self.regular_user.badge)
+        self.assertEqual(target.badge, PublisherBadge.VERIFIED_PUBLISHER)
+
+    def test_anonymous_users_are_redirected_and_nonregular_targets_are_hidden(self):
+        anonymous_response = self.client.post(
+            f"/users/{self.regular_user.pk}/badge/",
+            {"badge": "VERIFIED_PUBLISHER"},
+        )
+        self.assertRedirects(
+            anonymous_response,
+            f"/login/?next=/users/{self.regular_user.pk}/badge/",
+            fetch_redirect_response=False,
+        )
+
+        self.client.force_login(self.admin)
+        admin_target_response = self.client.post(
+            f"/users/{self.admin.pk}/badge/",
+            {"badge": "VERIFIED_PUBLISHER"},
+        )
+        invalid_badge_response = self.client.post(
+            f"/users/{self.regular_user.pk}/badge/",
+            {"badge": "ADMIN"},
+            follow=True,
+        )
+
+        self.assertEqual(admin_target_response.status_code, 404)
+        self.assertContains(invalid_badge_response, "Select a valid badge.")
+        self.regular_user.refresh_from_db()
+        self.assertIsNone(self.regular_user.badge)
 
 
 @override_settings(ROOT_URLCONF="accounts.tests")
