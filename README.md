@@ -264,6 +264,44 @@ docker compose exec -e ELASTICSEARCH_TEST_URL=http://elasticsearch:9200 log-ship
 The test creates and removes a uniquely named test index and covers ingestion,
 restart deduplication, and retry after a transient failure.
 
+## Analytics query syntax
+
+The analytics query parser is a pure-Python module and currently produces a
+syntax tree; it does not yet execute searches. Supported criteria are:
+
+```text
+level = warning
+message contains timeout
+message contains "database connection failed"
+date before 2026-12-13T10:00:00Z
+date after 2026-12-13T10:00:00+01:00
+```
+
+Combine criteria with `NOT`, `AND`, `OR`, and parentheses. Operators are
+case-insensitive, and precedence is `NOT`, then `AND`, then `OR`. Field names
+are case-insensitive; level values are normalized to lowercase. Message
+matching words and phrases retains the supplied case and text. Escape a quote
+or backslash inside a quoted phrase with `\"` or `\\`.
+
+Date values must be ISO 8601 timestamps with a date and time; seconds and a
+timezone are optional. A timestamp without a timezone is interpreted as UTC,
+and offset-aware timestamps are converted to UTC in the syntax tree. An empty
+or whitespace-only query parses to `None`. Queries are limited to 4096
+characters and 32 nested parenthesis levels; syntax errors include a
+zero-based position.
+
+For example:
+
+```text
+(level = warning OR level = error) AND message contains "error occured"
+```
+
+Run the standalone parser suite without Django or Elasticsearch setup:
+
+```powershell
+python -m unittest analytics.test_query_parser
+```
+
 ## Tests
 
 Run the fast suite without PostgreSQL or Redis:
