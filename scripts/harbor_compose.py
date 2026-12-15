@@ -145,6 +145,9 @@ def configure_token_gateway(compose, origin, keys, tls_cert, tls_key):
     }}
 
     location /v2/ {{
+        client_max_body_size 0;
+        proxy_http_version 1.1;
+        proxy_request_buffering off;
         proxy_pass http://portal-registry:5000;
         proxy_set_header Host $http_host;
         proxy_set_header X-Forwarded-Proto $scheme;
