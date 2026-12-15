@@ -678,6 +678,88 @@ main {
     background: #fff;
 }
 
+.repository-explore {
+    display: grid;
+    gap: 1.5rem;
+}
+
+.repository-explore-header h1 {
+    margin: 0.25rem 0 0.5rem;
+}
+
+.repository-explore-header > p:last-child {
+    margin-bottom: 0;
+    color: #526579;
+}
+
+.repository-list {
+    display: grid;
+    gap: 0.75rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.repository-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 1.25rem;
+    border: 1px solid #d3dce6;
+    border-radius: 0.5rem;
+    background: #fff;
+}
+
+.repository-card h2 {
+    margin: 0;
+    font-size: 1.1rem;
+}
+
+.repository-card p {
+    margin: 0.5rem 0 0;
+    overflow-wrap: anywhere;
+}
+
+.repository-card-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    color: #526579;
+    font-size: 0.9rem;
+}
+
+.repository-star-button {
+    min-width: 5rem;
+    padding: 0.6rem 0.85rem;
+    border: 1px solid #9fb3c8;
+    border-radius: 0.4rem;
+    color: #102a43;
+    background: #fff;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.repository-star-button:hover {
+    background: #f3f7fa;
+}
+
+.repository-star-button.is-starred {
+    border-color: #3c8c65;
+    color: #1d5e3d;
+    background: #e9f7ef;
+}
+
+.repository-star-button.is-starred:hover {
+    background: #d7efdf;
+}
+
+.repository-star-button:focus-visible {
+    outline: 3px solid #f4a340;
+    outline-offset: 3px;
+}
+
 .user-pagination {
     display: flex;
     align-items: center;
@@ -707,6 +789,11 @@ main {
 }
 
 @media (max-width: 36rem) {
+    .repository-card {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
     .profile-header {
         flex-wrap: wrap;
         padding: 1.5rem;

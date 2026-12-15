@@ -87,6 +87,27 @@ class Repository(models.Model):
         return self.full_name
 
 
+class Star(models.Model):
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="repository_stars",
+    )
+    repository = models.ForeignKey(
+        Repository,
+        on_delete=models.CASCADE,
+        related_name="stars",
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["user", "repository"],
+                name="star_unique_user_repository",
+            ),
+        ]
+
+
 class Tag(models.Model):
     repository = models.ForeignKey(
         Repository, on_delete=models.CASCADE, related_name="tags"

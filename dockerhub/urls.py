@@ -25,6 +25,7 @@ urlpatterns = [
     path('', views.home, name='home'),
     path('', include('accounts.urls')),
     path('repositories/', include('repositories.urls')),
+    path('explore/', include('explore.urls')),
     path(
         'official-repositories/',
         include('repositories.official_urls'),

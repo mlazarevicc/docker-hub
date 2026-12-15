@@ -1,5 +1,7 @@
 from enum import IntEnum
 
+from accounts.models import UserRole
+
 from .models import Visibility
 
 
@@ -23,3 +25,13 @@ def get_repository_permission(user, repository):
     if repository.visibility == Visibility.PUBLIC:
         return RepositoryPermission.READ
     return RepositoryPermission.NONE
+
+
+def can_star_repository(user, repository):
+    return (
+        user.is_authenticated
+        and user.role == UserRole.USER
+        and not user.must_change_password
+        and repository.visibility == Visibility.PUBLIC
+        and repository.owner_id != user.pk
+    )

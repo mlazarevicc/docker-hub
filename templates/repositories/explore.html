@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+
+{% block title %}Explore repositories | Docker Hub{% endblock %}
+
+{% block content %}
+    <section class="repository-explore" aria-labelledby="repository-explore-heading">
+        <header class="repository-explore-header">
+            <p class="profile-eyebrow">Discover</p>
+            <h1 id="repository-explore-heading">Explore public repositories</h1>
+            <p>Browse public repositories shared by the community.</p>
+        </header>
+
+        {% if repositories %}
+            <ul class="repository-list">
+                {% for repository in repositories %}
+                    <li class="repository-card">
+                        <div>
+                            <h2>{{ repository.full_name }}</h2>
+                            <p>{{ repository.description|default:"No description" }}</p>
+                            <p class="repository-card-meta">
+                                {% if repository.is_official %}
+                                    Docker Official Image
+                                {% else %}
+                                    Owned by {{ repository.owner.username }}
+                                {% endif %}
+                                <span>{{ repository.star_count }} star{{ repository.star_count|pluralize }}</span>
+                            </p>
+                        </div>
+                        {% if user.is_authenticated and user.role == "USER" and not user.must_change_password and repository.owner_id != user.pk %}
+                            <form method="post" action="{% if repository.is_starred %}{% url 'repositories:unstar' repository.pk %}{% else %}{% url 'repositories:star' repository.pk %}{% endif %}">
+                                {% csrf_token %}
+                                <button
+                                    class="repository-star-button{% if repository.is_starred %} is-starred{% endif %}"
+                                    type="submit"
+                                    aria-pressed="{% if repository.is_starred %}true{% else %}false{% endif %}"
+                                >
+                                    {% if repository.is_starred %}Unstar{% else %}Star{% endif %}
+                                </button>
+                            </form>
+                        {% endif %}
+                    </li>
+                {% endfor %}
+            </ul>
+        {% else %}
+            <p class="user-directory-empty">No public repositories are available yet.</p>
+        {% endif %}
+    </section>
+{% endblock %}
