@@ -1,0 +1,63 @@
+upstream harbor_core {
+    server core:8080;
+}
+
+map $uri $registry_args {
+    ~^/v2/.+/blobs/uploads/?$ "";
+    default $is_args$args;
+}
+
+server {
+    listen __LISTENER__;
+    server_name _;
+    __TLS__
+
+    location = /registry/token {
+        access_log off;
+        proxy_pass http://web:8000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Cookie "";
+    }
+
+    location = /v2/ {
+        proxy_pass http://web:8000/registry/authorize;
+        proxy_set_header Host $host;
+        proxy_set_header Cookie "";
+        proxy_set_header X-Registry-Gateway-Secret __GATEWAY_SECRET__;
+        proxy_set_header X-Registry-Repository "";
+        proxy_set_header X-Registry-Method GET;
+    }
+
+    location = /_registry_authorize {
+        internal;
+        client_max_body_size 0;
+        proxy_pass http://web:8000/registry/authorize;
+        proxy_pass_request_body off;
+        proxy_set_header Content-Length "";
+        proxy_set_header Host $host;
+        proxy_set_header Cookie "";
+        proxy_set_header X-Registry-Gateway-Secret __GATEWAY_SECRET__;
+        proxy_set_header X-Registry-Repository $portal_repository;
+        proxy_set_header X-Registry-Method $portal_method;
+    }
+
+    location ~ ^/v2/(?<portal_repository>[a-z0-9]+(?:[._-]+[a-z0-9]+)*(?:/[a-z0-9]+(?:[._-]+[a-z0-9]+)*)?)/(?<portal_suffix>manifests/[a-zA-Z0-9_.:-]+|blobs/[a-zA-Z0-9_.:-]+|blobs/uploads/?[a-zA-Z0-9-]*|tags/list)$ {
+        set $portal_method $request_method;
+        auth_request /_registry_authorize;
+        auth_request_set $harbor_authorization $upstream_http_x_harbor_authorization;
+        client_max_body_size 0;
+        proxy_http_version 1.1;
+        proxy_request_buffering off;
+        proxy_set_header Authorization $harbor_authorization;
+        proxy_set_header Cookie "";
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_redirect ~^(?:https?://[^/]+)?/v2/__PROJECT__/(.*)$ __ORIGIN__/v2/$1;
+        proxy_pass http://harbor_core/v2/__PROJECT__/$portal_repository/$portal_suffix$registry_args;
+    }
+
+    location / {
+        return 404;
+    }
+}

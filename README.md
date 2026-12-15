@@ -337,7 +337,7 @@ Use `docker login 127.0.0.1:5081 -u YOUR_PORTAL_USERNAME` and enter the portal
 password at the prompt. The ordinary application HTTP listener does not serve
 the token endpoint. Keep the loopback configuration out of releases.
 
-The gateway routes `/v2/` to Harbor's registry backend and token requests to
+The gateway routes image operations through Harbor Core and token requests to
 Django. Docker CLI uses \`owner/name\` for personal repositories and \`name\`
 for official repositories, after the repository is created in the portal.
 Public pulls are available anonymously. Private pulls and all pushes require
@@ -349,6 +349,35 @@ extra minute for clock skew. After a visibility or permission change, new
 tokens reflect current permissions immediately and previously issued tokens
 can authorize new requests for up to five minutes from issuance. This does
 not interrupt transfers already authorized or remove images already pulled.
+
+### Harbor project and service accounts
+
+Create a private Harbor project for the portal. Pass its name to the Compose
+generator with `--registry-project` (default `portal`). Docker clients keep
+using `owner/name` or the unprefixed official name. The gateway forwards them
+as `project/owner/name` and `project/name` through Harbor Core so pushes
+populate Harbor's artifact index.
+
+Create two project robot accounts. Give the transfer account Pull Repository
+and Push Repository permissions. Give the metadata account List Artifact,
+Read Artifact, List Tag and Delete Tag permissions. Set these variables in
+the private Compose environment file. Quote robot usernames with single
+quotes when they contain a dollar sign.
+
+```dotenv
+REGISTRY_API_URL=http://core:8080
+REGISTRY_API_USERNAME='replace-with-metadata-robot-name'
+REGISTRY_API_PASSWORD='replace-with-metadata-robot-secret'
+REGISTRY_TRANSFER_USERNAME='replace-with-transfer-robot-name'
+REGISTRY_TRANSFER_PASSWORD='replace-with-transfer-robot-secret'
+```
+
+Regenerate the private portal Compose fragment and restart from the combined
+configuration. After pushing a tag, refresh the local metadata with
+`docker compose -f docker-compose.yml -f "$HARBOR_HOME/portal.compose.json" exec web python manage.py refresh_registry_tags owner/name`.
+For an official repository pass its unprefixed name to the command. A tag
+pushed before this mapping needs to be pushed again through the updated
+gateway to appear in the Harbor project and the PostgreSQL mirror.
 
 ### Isolated compatibility check
 
