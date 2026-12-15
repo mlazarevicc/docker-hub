@@ -338,11 +338,17 @@ password at the prompt. The ordinary application HTTP listener does not serve
 the token endpoint. Keep the loopback configuration out of releases.
 
 The gateway routes `/v2/` to Harbor's registry backend and token requests to
-Django. It issues five-minute tokens with zero repository permissions until
-issue 20 implements scope authorization. A correct portal password allows
-login. An incorrect password or a pending mandatory password change is
-rejected. Use the original internal Harbor configuration for the prior
-push/pull proof of concept.
+Django. Docker CLI uses \`owner/name\` for personal repositories and \`name\`
+for official repositories, after the repository is created in the portal.
+Public pulls are available anonymously. Private pulls and all pushes require
+management permission for the repository. An incorrect password or a pending
+mandatory password change is rejected.
+
+Registry tokens expire after four minutes. The registry can allow up to one
+extra minute for clock skew. After a visibility or permission change, new
+tokens reflect current permissions immediately and previously issued tokens
+can authorize new requests for up to five minutes from issuance. This does
+not interrupt transfers already authorized or remove images already pulled.
 
 ### Isolated compatibility check
 
