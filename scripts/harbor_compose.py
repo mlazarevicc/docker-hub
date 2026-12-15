@@ -1,9 +1,9 @@
 import argparse
 import json
 import re
+import secrets
 import subprocess
 import sys
-from copy import deepcopy
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -78,7 +78,7 @@ def file_mount(source, target):
             "bind": {"create_host_path": False}}
 
 
-def configure_token_gateway(compose, origin, keys, tls_cert, tls_key):
+def configure_token_gateway(compose, origin, keys, tls_cert, tls_key, project):
     parsed = urlsplit(origin)
     if (
         parsed.scheme not in ("https", "http")
@@ -96,29 +96,13 @@ def configure_token_gateway(compose, origin, keys, tls_cert, tls_key):
         raise ValueError("TLS files require an HTTPS registry origin.")
 
     web_key = "/run/registry-token/signing-key.pem"
-    registry_cert = "/run/registry-token/signing-cert.pem"
     key_mount = file_mount(keys / "signing-key.pem", web_key)
-    cert_mount = file_mount(keys / "signing-cert.pem", registry_cert)
     gateway_port = 8081 if local_http else 8443
     published_port = parsed.port or 443
+    if not re.fullmatch(r"[a-z0-9]+(?:[-_][a-z0-9]+)*", project):
+        raise ValueError("Provide a valid private Harbor project name.")
+    gateway_secret = secrets.token_hex(32)
 
-    # Harbor Core still uses its internal Basic-auth registry for management.
-    # The gateway uses a second listener backed by the same Harbor storage.
-    registry = deepcopy(compose["services"]["registry"])
-    registry.setdefault("environment", {}).update(
-        REGISTRY_AUTH=json.dumps({
-            "token": {
-                "realm": f"{origin}/registry/token",
-                "issuer": "django-registry",
-                "service": "harbor-registry",
-                "rootcertbundle": registry_cert,
-            },
-        }),
-        REGISTRY_STORAGE_MAINTENANCE=json.dumps({"uploadpurging": {"enabled": False}}),
-    )
-    registry["volumes"].append(cert_mount)
-    registry["depends_on"]["harbor-redis"] = {"condition": "service_started"}
-    compose["services"]["portal-registry"] = registry
     tls = ""
     nginx_mounts = []
     if not local_http:
@@ -132,43 +116,32 @@ def configure_token_gateway(compose, origin, keys, tls_cert, tls_key):
     ssl_protocols TLSv1.2 TLSv1.3;
 """
     nginx_config = keys / "portal-registry.conf"
-    nginx_config.write_text(f"""server {{
-    listen {gateway_port}{' ssl' if tls else ''};
-    server_name _;
-    {tls}
-    location = /registry/token {{
-        access_log off;
-        proxy_pass http://web:8000;
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_set_header Cookie "";
-    }}
-
-    location /v2/ {{
-        client_max_body_size 0;
-        proxy_http_version 1.1;
-        proxy_request_buffering off;
-        proxy_pass http://portal-registry:5000;
-        proxy_set_header Host $http_host;
-        proxy_set_header X-Forwarded-Proto $scheme;
-    }}
-
-    location / {{
-        return 404;
-    }}
-}}
-""", encoding="utf-8")
+    gateway_template = Path(__file__).resolve().parents[1] / "nginx" / "registry.conf.template"
+    nginx_config.write_text(
+        gateway_template.read_text(encoding="utf-8")
+        .replace("__LISTENER__", f"{gateway_port}{' ssl' if tls else ''}")
+        .replace("__TLS__", tls)
+        .replace("__PROJECT__", project)
+        .replace("__ORIGIN__", origin)
+        .replace("__GATEWAY_SECRET__", gateway_secret),
+        encoding="utf-8",
+    )
     nginx_mounts.append(file_mount(nginx_config, "/etc/nginx/conf.d/portal-registry.conf"))
     compose["services"]["nginx"] = {
-        "depends_on": {"portal-registry": {"condition": "service_started"}},
+        "depends_on": {"core": {"condition": "service_started"}},
         "networks": ["default", "harbor"],
         "ports": [{"target": gateway_port, "published": str(published_port),
                    **({"host_ip": "127.0.0.1"} if local_http else {})}],
         "volumes": nginx_mounts,
     }
     compose["services"]["web"] = {
+        "networks": ["default", "harbor"],
         "environment": {
             "REGISTRY_TOKEN_KEY_FILE": web_key,
+            "REGISTRY_GATEWAY_SECRET": gateway_secret,
+            "REGISTRY_TOKEN_ORIGIN": origin,
+            "REGISTRY_HARBOR_CORE_URL": "http://core:8080",
+            "REGISTRY_API_PROJECT": project,
             "REGISTRY_TOKEN_ALLOW_LOCAL_HTTP": "true" if local_http else "false",
         },
         "volumes": [key_mount],
@@ -184,6 +157,7 @@ def main():
     parser.add_argument("--token-keys", type=Path)
     parser.add_argument("--tls-cert", type=Path)
     parser.add_argument("--tls-key", type=Path)
+    parser.add_argument("--registry-project", default="portal")
     args = parser.parse_args()
     if bool(args.token_origin) != bool(args.token_keys):
         parser.error("--token-origin and --token-keys must be supplied together")
@@ -201,7 +175,7 @@ def main():
     if args.token_origin:
         try:
             configure_token_gateway(
-                compose, args.token_origin, args.token_keys.resolve(), args.tls_cert, args.tls_key
+                compose, args.token_origin, args.token_keys.resolve(), args.tls_cert, args.tls_key, args.registry_project
             )
         except ValueError as error:
             parser.error(str(error))

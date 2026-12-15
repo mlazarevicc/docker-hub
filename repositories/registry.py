@@ -2,6 +2,9 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import datetime
 
+from django.conf import settings
+from django.utils.module_loading import import_string
+
 from .models import Repository
 
 
@@ -23,3 +26,12 @@ class RegistryService(ABC):
     @abstractmethod
     def delete_tag(self, repository: Repository, name: str) -> None:
         """Remove only the named tag. An already absent tag counts as deleted."""
+
+
+
+class RegistryError(Exception):
+    """The registry could not complete the requested operation."""
+
+
+def get_registry_service():
+    return import_string(settings.REGISTRY_BACKEND)()

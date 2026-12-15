@@ -55,6 +55,16 @@ ALLOWED_HOSTS = [
 
 # Nginx replaces the forwarded protocol header before sending requests to Django.
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+REGISTRY_BACKEND = os.environ.get("REGISTRY_BACKEND", "repositories.harbor_registry.DistributionRegistry")
+REGISTRY_API_URL = os.environ.get("REGISTRY_API_URL", "")
+REGISTRY_API_PROJECT = os.environ.get("REGISTRY_API_PROJECT", "portal")
+REGISTRY_API_USERNAME = os.environ.get("REGISTRY_API_USERNAME", "")
+REGISTRY_API_PASSWORD = os.environ.get("REGISTRY_API_PASSWORD", "")
+REGISTRY_GATEWAY_SECRET = os.environ.get("REGISTRY_GATEWAY_SECRET", "")
+REGISTRY_TOKEN_ORIGIN = os.environ.get("REGISTRY_TOKEN_ORIGIN", "")
+REGISTRY_HARBOR_CORE_URL = os.environ.get("REGISTRY_HARBOR_CORE_URL", "http://core:8080")
+REGISTRY_TRANSFER_USERNAME = os.environ.get("REGISTRY_TRANSFER_USERNAME", "")
+REGISTRY_TRANSFER_PASSWORD = os.environ.get("REGISTRY_TRANSFER_PASSWORD", "")
 REGISTRY_TOKEN_KEY_FILE = os.environ.get("REGISTRY_TOKEN_KEY_FILE")
 REGISTRY_TOKEN_ISSUER = "django-registry"
 REGISTRY_TOKEN_SERVICE = "harbor-registry"

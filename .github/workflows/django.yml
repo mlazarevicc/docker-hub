@@ -73,6 +73,8 @@ jobs:
         REDIS_CACHE_KEY_PREFIX: dockerhub-integration-${{ github.run_id }}-${{ github.run_attempt }}
       run: |
         python -m coverage run --append --source="$COVERAGE_SOURCE" manage.py test --settings=dockerhub.settings_integration
+    - name: Test the registry adapter against Harbor
+      run: bash scripts/test_harbor_adapter.sh
     - name: Generate coverage report
       run: |
         python -m coverage report --omit="*/tests.py,*/migrations/*"
