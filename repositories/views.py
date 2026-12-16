@@ -1,8 +1,13 @@
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
+from django.core.exceptions import PermissionDenied
 from django.db import IntegrityError, transaction
-from django.urls import reverse_lazy
+from django.shortcuts import get_object_or_404, redirect
+from django.urls import reverse, reverse_lazy
+from django.views import View
 from django.views.generic import CreateView, ListView
+
+from accounts.models import UserRole
 
 from .forms import (
     DUPLICATE_NAME_MESSAGE,
@@ -10,7 +15,8 @@ from .forms import (
     OfficialRepositoryForm,
     RepositoryForm,
 )
-from .models import Repository
+from .models import Repository, Star, Visibility
+from .permissions import can_star_repository
 
 
 class RepositoryCreateView(LoginRequiredMixin, UserPassesTestMixin, CreateView):
@@ -79,3 +85,35 @@ class OfficialRepositoryCreateView(LoginRequiredMixin, UserPassesTestMixin, Crea
             f"Official repository {self.object.full_name} created.",
         )
         return response
+
+
+class RepositoryStarActionView(LoginRequiredMixin, UserPassesTestMixin, View):
+    http_method_names = ["post"]
+
+    def test_func(self):
+        return (
+            self.request.user.role == UserRole.USER
+            and not self.request.user.must_change_password
+        )
+
+    def post(self, request, pk):
+        repository = get_object_or_404(
+            Repository,
+            pk=pk,
+            visibility=Visibility.PUBLIC,
+        )
+        if not can_star_repository(request.user, repository):
+            raise PermissionDenied
+
+        self.update_star(request.user, repository)
+        return redirect(reverse("explore:list"))
+
+
+class StarRepositoryView(RepositoryStarActionView):
+    def update_star(self, user, repository):
+        Star.objects.get_or_create(user=user, repository=repository)
+
+
+class UnstarRepositoryView(RepositoryStarActionView):
+    def update_star(self, user, repository):
+        Star.objects.filter(user=user, repository=repository).delete()

@@ -6,7 +6,7 @@ from django.urls import reverse
 
 from accounts.models import UserRole
 
-from .models import Repository, Visibility
+from .models import Repository, Star, Visibility
 from .permissions import RepositoryPermission, get_repository_permission
 
 
@@ -59,6 +59,13 @@ class RepositoryModelTests(TestCase):
 
         with self.assertRaises(IntegrityError), transaction.atomic():
             Repository.objects.create(is_official=True, name="api")
+
+    def test_a_user_can_star_a_repository_only_once(self):
+        repository = Repository.objects.create(owner=self.owner, name="api")
+        Star.objects.create(user=self.other_owner, repository=repository)
+
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Star.objects.create(user=self.other_owner, repository=repository)
 
     def test_database_enforces_owner_consistency_and_name_format(self):
         for attributes in (
@@ -235,3 +242,195 @@ class OfficialRepositoryTests(TestCase):
             list(response.context["official_repositories"]),
             [Repository.objects.get(is_official=True)],
         )
+
+
+class RepositoryStarTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        user_model = get_user_model()
+        cls.user = user_model.objects.create_user(username="stargazer")
+        cls.other_user = user_model.objects.create_user(username="repository-owner")
+        cls.admin = user_model.objects.create_user(
+            username="star-admin", role=UserRole.ADMIN
+        )
+        cls.superadmin = user_model.objects.create_user(
+            username="star-superadmin", role=UserRole.SUPER_ADMIN
+        )
+        cls.public_repository = Repository.objects.create(
+            owner=cls.other_user,
+            name="public-api",
+        )
+        cls.own_repository = Repository.objects.create(
+            owner=cls.user,
+            name="own-api",
+        )
+        cls.private_repository = Repository.objects.create(
+            owner=cls.other_user,
+            name="private-api",
+            visibility=Visibility.PRIVATE,
+        )
+        cls.official_repository = Repository.objects.create(
+            is_official=True,
+            name="official-api",
+        )
+        cls.explore_url = reverse("explore:list")
+
+    def test_regular_user_can_star_and_unstar_public_repositories(self):
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            reverse("repositories:star", args=[self.public_repository.pk])
+        )
+        self.assertRedirects(response, self.explore_url)
+        self.assertTrue(
+            Star.objects.filter(
+                user=self.user,
+                repository=self.public_repository,
+            ).exists()
+        )
+
+        response = self.client.post(
+            reverse("repositories:star", args=[self.public_repository.pk])
+        )
+        self.assertRedirects(response, self.explore_url)
+        self.assertEqual(
+            Star.objects.filter(
+                user=self.user,
+                repository=self.public_repository,
+            ).count(),
+            1,
+        )
+
+        response = self.client.post(
+            reverse("repositories:unstar", args=[self.public_repository.pk])
+        )
+        self.assertRedirects(response, self.explore_url)
+        self.assertFalse(
+            Star.objects.filter(
+                user=self.user,
+                repository=self.public_repository,
+            ).exists()
+        )
+
+        response = self.client.post(
+            reverse("repositories:unstar", args=[self.public_repository.pk])
+        )
+        self.assertRedirects(response, self.explore_url)
+
+    def test_regular_user_can_star_public_official_repository(self):
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            reverse("repositories:star", args=[self.official_repository.pk])
+        )
+
+        self.assertRedirects(response, self.explore_url)
+        self.assertTrue(
+            Star.objects.filter(
+                user=self.user,
+                repository=self.official_repository,
+            ).exists()
+        )
+
+    def test_anonymous_users_cannot_post_star_actions(self):
+        for action in ("star", "unstar"):
+            with self.subTest(action=action):
+                url = reverse(
+                    f"repositories:{action}",
+                    args=[self.public_repository.pk],
+                )
+                login_url = f"{reverse('accounts:login')}?next={url}"
+                self.assertRedirects(self.client.post(url), login_url)
+
+    def test_administrators_cannot_post_star_actions(self):
+        for administrator in (self.admin, self.superadmin):
+            self.client.force_login(administrator)
+            for action in ("star", "unstar"):
+                with self.subTest(role=administrator.role, action=action):
+                    response = self.client.post(
+                        reverse(
+                            f"repositories:{action}",
+                            args=[self.public_repository.pk],
+                        )
+                    )
+                    self.assertEqual(response.status_code, 403)
+            self.client.logout()
+
+        self.assertFalse(Star.objects.exists())
+
+    def test_users_cannot_post_star_actions_for_their_own_repository(self):
+        self.client.force_login(self.user)
+
+        for action in ("star", "unstar"):
+            with self.subTest(action=action):
+                response = self.client.post(
+                    reverse(
+                        f"repositories:{action}",
+                        args=[self.own_repository.pk],
+                    )
+                )
+                self.assertEqual(response.status_code, 403)
+
+        self.assertFalse(Star.objects.exists())
+
+    def test_users_cannot_post_star_actions_for_private_repositories(self):
+        self.client.force_login(self.user)
+
+        for action in ("star", "unstar"):
+            with self.subTest(action=action):
+                response = self.client.post(
+                    reverse(
+                        f"repositories:{action}",
+                        args=[self.private_repository.pk],
+                    )
+                )
+                self.assertEqual(response.status_code, 404)
+
+        self.assertFalse(Star.objects.exists())
+
+    def test_star_actions_accept_only_post(self):
+        self.client.force_login(self.user)
+
+        for action in ("star", "unstar"):
+            with self.subTest(action=action):
+                response = self.client.get(
+                    reverse(
+                        f"repositories:{action}",
+                        args=[self.public_repository.pk],
+                    )
+                )
+                self.assertEqual(response.status_code, 405)
+
+    def test_explore_shows_public_repositories_and_star_control_to_regular_users(self):
+        self.client.force_login(self.user)
+
+        response = self.client.get(self.explore_url)
+
+        self.assertContains(response, self.public_repository.full_name)
+        self.assertContains(response, self.official_repository.full_name)
+        self.assertNotContains(response, self.private_repository.full_name)
+        self.assertContains(response, "Star")
+        self.assertNotContains(response, "Unstar")
+        self.assertEqual(response.content.count(b"repository-star-button"), 2)
+        self.assertEqual(response.context["repositories"].count(), 3)
+
+    def test_explore_displays_unstar_for_a_repository_already_starred(self):
+        Star.objects.create(user=self.user, repository=self.public_repository)
+        self.client.force_login(self.user)
+
+        response = self.client.get(self.explore_url)
+
+        self.assertContains(response, "Unstar")
+        self.assertContains(response, "repository-star-button is-starred")
+        self.assertContains(response, 'aria-pressed="true"')
+
+    def test_anonymous_users_and_administrators_do_not_see_star_controls(self):
+        anonymous_response = self.client.get(self.explore_url)
+        self.assertContains(anonymous_response, self.public_repository.full_name)
+        self.assertNotContains(anonymous_response, "repository-star-button")
+
+        for administrator in (self.admin, self.superadmin):
+            with self.subTest(role=administrator.role):
+                self.client.force_login(administrator)
+                response = self.client.get(self.explore_url)
+                self.assertNotContains(response, "repository-star-button")

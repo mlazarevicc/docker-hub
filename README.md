@@ -97,6 +97,10 @@ Administrators can create public or private official repositories from the
 Official Repositories page. Official repositories have unprefixed names, no
 owner account, and display the Docker Official Image badge.
 
+The Explore page lists public repositories. Authenticated regular users can
+star public repositories they do not own; administrators and anonymous
+visitors can browse but cannot star repositories.
+
 Start the development server after database setup and migrations:
 
 ```powershell

@@ -11,7 +11,11 @@ from accounts.models import User, UserRole
 
 from .mixins import RepositoryPermissionMixin
 from .models import Repository, Visibility
-from .permissions import RepositoryPermission, get_repository_permission
+from .permissions import (
+    RepositoryPermission,
+    can_star_repository,
+    get_repository_permission,
+)
 
 
 class RepositoryPermissionTests(SimpleTestCase):
@@ -39,6 +43,46 @@ class RepositoryPermissionTests(SimpleTestCase):
                         get_repository_permission(user, repository),
                         RepositoryPermission[expected],
                     )
+
+    def test_only_regular_users_can_star_public_repositories_they_do_not_own(self):
+        regular_user = User(pk=2, role=UserRole.USER)
+        other_user_repository = Repository(
+            name="api",
+            owner_id=1,
+            visibility=Visibility.PUBLIC,
+        )
+        cases = (
+            (regular_user, other_user_repository, True),
+            (
+                regular_user,
+                Repository(
+                    name="api",
+                    owner_id=regular_user.pk,
+                    visibility=Visibility.PUBLIC,
+                ),
+                False,
+            ),
+            (
+                regular_user,
+                Repository(
+                    name="api",
+                    owner_id=1,
+                    visibility=Visibility.PRIVATE,
+                ),
+                False,
+            ),
+            (AnonymousUser(), other_user_repository, False),
+            (User(pk=3, role=UserRole.ADMIN), other_user_repository, False),
+            (User(pk=4, role=UserRole.SUPER_ADMIN), other_user_repository, False),
+            (
+                    User(pk=5, role=UserRole.USER, must_change_password=True),
+                    other_user_repository,
+                    False,
+            ),
+        )
+        for user, repository, expected in cases:
+            with self.subTest(user=user, repository=repository):
+                self.assertEqual(can_star_repository(user, repository), expected)
 
     def test_personal_owner_can_manage_regardless_of_visibility(self):
         for role, visibility in product(UserRole, Visibility):
