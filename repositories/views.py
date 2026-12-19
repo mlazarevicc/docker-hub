@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
 from django.core.exceptions import PermissionDenied
@@ -5,7 +6,7 @@ from django.db import IntegrityError, transaction
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse, reverse_lazy
 from django.views import View
-from django.views.generic import CreateView, ListView
+from django.views.generic import CreateView, DetailView, ListView
 
 from accounts.models import UserRole
 
@@ -15,8 +16,46 @@ from .forms import (
     OfficialRepositoryForm,
     RepositoryForm,
 )
+from .mixins import RepositoryPermissionMixin
 from .models import Repository, Star, Visibility
-from .permissions import can_star_repository
+from .permissions import (
+    RepositoryPermission,
+    can_star_repository,
+    get_repository_permission,
+)
+from .registry import RegistryError, get_registry_service
+
+
+class RepositoryDetailView(RepositoryPermissionMixin, DetailView):
+    context_object_name = "repository"
+    template_name = "repositories/detail.html"
+    slug_field = "name"
+    slug_url_kwarg = "name"
+
+    def get_queryset(self):
+        repositories = Repository.objects.select_related("owner")
+        if "owner" in self.kwargs:
+            return repositories.filter(
+                is_official=False,
+                owner__username=self.kwargs["owner"],
+                name=self.kwargs["name"],
+            )
+        return repositories.filter(is_official=True, name=self.kwargs["name"])
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["can_manage"] = (
+            get_repository_permission(self.request.user, self.object)
+            >= RepositoryPermission.ADMIN
+        )
+        context["registry_origin"] = settings.REGISTRY_TOKEN_ORIGIN.rstrip("/")
+        context["registry_error"] = False
+        try:
+            context["tags"] = get_registry_service().list_tags(self.object)
+        except RegistryError:
+            context["tags"] = []
+            context["registry_error"] = True
+        return context
 
 
 class RepositoryCreateView(LoginRequiredMixin, UserPassesTestMixin, CreateView):

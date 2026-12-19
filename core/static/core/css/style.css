@@ -729,6 +729,138 @@ main {
     font-size: 0.9rem;
 }
 
+.repository-detail {
+    display: grid;
+    gap: 2rem;
+}
+
+.repository-detail-header,
+.repository-tags {
+    padding: 1.5rem;
+    border: 1px solid #d3dce6;
+    border-radius: 0.6rem;
+    background: #fff;
+}
+
+.repository-detail-header h1 {
+    margin: 0.25rem 0 0.5rem;
+    overflow-wrap: anywhere;
+}
+
+.repository-detail-header > p:not(.profile-eyebrow) {
+    margin: 0;
+    color: #526579;
+    overflow-wrap: anywhere;
+}
+
+.repository-detail-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem 2rem;
+    margin: 1.25rem 0 0;
+}
+
+.repository-detail-meta dt {
+    color: #526579;
+    font-size: 0.85rem;
+    font-weight: 600;
+}
+
+.repository-detail-meta dd {
+    margin: 0.2rem 0 0;
+    font-weight: 600;
+}
+
+.repository-actions {
+    display: flex;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-top: 1.5rem;
+}
+
+.repository-action-button {
+    display: inline-block;
+    padding: 0.6rem 0.85rem;
+    border: 1px solid #9fb3c8;
+    border-radius: 0.4rem;
+    color: #102a43;
+    background: #fff;
+    font: inherit;
+    font-weight: 600;
+}
+
+.repository-action-button:disabled {
+    color: #627d98;
+    background: #f3f7fa;
+    cursor: not-allowed;
+}
+
+.repository-cli-instructions {
+    position: relative;
+}
+
+.repository-cli-instructions summary {
+    cursor: pointer;
+    list-style: none;
+}
+
+.repository-cli-instructions summary::-webkit-details-marker {
+    display: none;
+}
+
+.repository-cli-instructions summary:focus-visible {
+    outline: 3px solid #f4a340;
+    outline-offset: 3px;
+}
+
+.repository-cli-panel {
+    position: absolute;
+    z-index: 1;
+    top: calc(100% + 0.5rem);
+    left: 0;
+    width: min(36rem, calc(100vw - 3rem));
+    padding: 1rem;
+    border: 1px solid #d3dce6;
+    border-radius: 0.5rem;
+    background: #fff;
+    box-shadow: 0 0.5rem 1.5rem rgb(16 42 67 / 12%);
+}
+
+.repository-cli-panel p {
+    margin: 0 0 0.75rem;
+    color: #526579;
+}
+
+.repository-cli-panel pre {
+    margin: 0;
+    overflow-x: auto;
+}
+
+.repository-cli-panel code,
+.repository-pull-command {
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+.repository-tags h2 {
+    margin: 0 0 1rem;
+    font-size: 1.2rem;
+}
+
+.repository-tags-message {
+    margin: 0;
+    padding: 1rem;
+    border: 1px solid #b87b16;
+    border-radius: 0.5rem;
+    color: #68460f;
+    background: #fff7e6;
+}
+
+.repository-tag-table {
+    min-width: 42rem;
+}
+
 .repository-star-button {
     min-width: 5rem;
     padding: 0.6rem 0.85rem;

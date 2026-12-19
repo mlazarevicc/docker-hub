@@ -15,7 +15,11 @@
                 {% for repository in repositories %}
                     <li class="repository-card">
                         <div>
-                            <h2>{{ repository.full_name }}</h2>
+                            <h2>
+                                <a href="{% if repository.is_official %}{% url 'repositories:official_detail' repository.name %}{% else %}{% url 'repositories:detail' repository.owner.username repository.name %}{% endif %}">
+                                    {{ repository.full_name }}
+                                </a>
+                            </h2>
                             <p>{{ repository.description|default:"No description" }}</p>
                             <p class="repository-card-meta">
                                 {% if repository.is_official %}

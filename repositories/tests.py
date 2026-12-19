@@ -237,6 +237,10 @@ class OfficialRepositoryTests(TestCase):
         response = self.client.get(self.list_url)
 
         self.assertContains(response, "busybox")
+        self.assertContains(
+            response,
+            f'href="{reverse("repositories:official_detail", args=["busybox"])}"',
+        )
         self.assertContains(response, "Docker Official Image")
         self.assertEqual(
             list(response.context["official_repositories"]),
@@ -408,6 +412,14 @@ class RepositoryStarTests(TestCase):
 
         self.assertContains(response, self.public_repository.full_name)
         self.assertContains(response, self.official_repository.full_name)
+        self.assertContains(
+            response,
+            f'href="{reverse("repositories:detail", args=[self.other_user.username, self.public_repository.name])}"',
+        )
+        self.assertContains(
+            response,
+            f'href="{reverse("repositories:official_detail", args=[self.official_repository.name])}"',
+        )
         self.assertNotContains(response, self.private_repository.full_name)
         self.assertContains(response, "Star")
         self.assertNotContains(response, "Unstar")
