@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+
+{% block title %}{{ repository.full_name }} | Docker Hub{% endblock %}
+
+{% block content %}
+    <article class="repository-detail" aria-labelledby="repository-detail-heading">
+        <header class="repository-detail-header">
+            <p class="profile-eyebrow">Repository</p>
+            <h1 id="repository-detail-heading">{{ repository.full_name }}</h1>
+            <p>{{ repository.description|default:"No description provided." }}</p>
+            <dl class="repository-detail-meta">
+                <div>
+                    <dt>Owner</dt>
+                    <dd>{% if repository.owner %}{{ repository.owner.username }}{% else %}Docker Official Image{% endif %}</dd>
+                </div>
+                <div>
+                    <dt>Visibility</dt>
+                    <dd>{{ repository.get_visibility_display }}</dd>
+                </div>
+            </dl>
+            {% if can_manage %}
+                <div class="repository-actions" aria-label="Repository actions">
+                    <button class="repository-action-button" type="button" disabled title="Editing is not available yet.">Edit</button>
+                    <button class="repository-action-button" type="button" disabled title="Deleting is not available yet.">Delete</button>
+                    <details class="repository-cli-instructions">
+                        <summary class="repository-action-button">CLI push instructions</summary>
+                        <div class="repository-cli-panel">
+                            {% if registry_origin %}
+                                <p>Sign in to the registry, then tag and push your image:</p>
+                                <pre><code>docker login {{ registry_origin }} -u &lt;username&gt;
+docker tag &lt;local-image&gt;:&lt;tag&gt; {{ registry_origin }}/{{ repository.full_name }}:&lt;tag&gt;
+docker push {{ registry_origin }}/{{ repository.full_name }}:&lt;tag&gt;</code></pre>
+                            {% else %}
+                                <p>CLI instructions are unavailable because the registry endpoint is not configured.</p>
+                            {% endif %}
+                        </div>
+                    </details>
+                </div>
+            {% endif %}
+        </header>
+
+        <section class="repository-tags" aria-labelledby="repository-tags-heading">
+            <h2 id="repository-tags-heading">Tags</h2>
+            {% if registry_error %}
+                <p class="repository-tags-message" role="status">Tag information is temporarily unavailable.</p>
+            {% elif tags %}
+                <div class="admin-table-wrap">
+                    <table class="admin-table repository-tag-table">
+                        <caption class="visually-hidden">Tags for {{ repository.full_name }}</caption>
+                        <thead>
+                            <tr>
+                                <th scope="col">Name</th>
+                                <th scope="col">Size</th>
+                                <th scope="col">Push date</th>
+                                <th scope="col">Pull command</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for tag in tags %}
+                                <tr>
+                                    <th scope="row">{{ tag.name }}</th>
+                                    <td>{% if tag.size != None %}{{ tag.size|filesizeformat }}{% else %}Not available{% endif %}</td>
+                                    <td>{% if tag.pushed_at %}{{ tag.pushed_at|date:"N j, Y, P" }}{% else %}Not available{% endif %}</td>
+                                    <td>
+                                        {% if registry_origin %}
+                                            <code class="repository-pull-command">docker pull {{ registry_origin }}/{{ repository.full_name }}:{{ tag.name }}</code>
+                                        {% else %}
+                                            Registry endpoint is not configured.
+                                        {% endif %}
+                                    </td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            {% else %}
+                <p class="user-directory-empty">This repository has no tags yet.</p>
+            {% endif %}
+        </section>
+    </article>
+{% endblock %}

@@ -25,7 +25,11 @@
                     <tbody>
                         {% for repository in official_repositories %}
                             <tr>
-                                <td>{{ repository.name }}</td>
+                                <td>
+                                    <a href="{% url 'repositories:official_detail' repository.name %}">
+                                        {{ repository.name }}
+                                    </a>
+                                </td>
                                 <td>{{ repository.description|default:"No description" }}</td>
                                 <td>{{ repository.get_visibility_display }}</td>
                                 <td>Docker Official Image</td>
