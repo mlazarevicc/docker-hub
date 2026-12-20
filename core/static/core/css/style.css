@@ -637,6 +637,69 @@ main {
     cursor: pointer;
 }
 
+.repository-filter-form {
+    display: flex;
+    align-items: flex-end;
+    flex-wrap: wrap;
+    gap: 1rem;
+    padding: 1.25rem;
+    border: 1px solid #d3dce6;
+    border-radius: 0.5rem;
+    background: #fff;
+}
+
+.repository-filter-field {
+    display: grid;
+    gap: 0.4rem;
+}
+
+.repository-filter-field label {
+    font-weight: 600;
+}
+
+.repository-filter-field input,
+.repository-filter-field select {
+    min-width: min(100%, 15rem);
+    min-height: 2.75rem;
+    padding: 0.6rem 0.75rem;
+    border: 1px solid #9fb3c8;
+    border-radius: 0.35rem;
+    background: #fff;
+    font: inherit;
+}
+
+.repository-filter-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+}
+
+.repository-filter-actions .button {
+    margin: 0;
+    border: 0;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.repository-list-table {
+    min-width: 42rem;
+}
+
+.repository-list-table td,
+.repository-list-table th {
+    overflow-wrap: anywhere;
+}
+
+.repository-list-empty p {
+    margin-top: 0;
+}
+
+.repository-list-empty .button {
+    margin-top: 0;
+}
+
 .user-badge-form {
     display: flex;
     align-items: center;

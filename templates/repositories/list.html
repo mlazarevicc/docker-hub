@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+
+{% block title %}My repositories | Docker Hub{% endblock %}
+
+{% block content %}
+    <section class="user-directory repository-directory" aria-labelledby="repository-list-heading">
+        <header class="user-directory-header">
+            <p class="profile-eyebrow">Repositories</p>
+            <h1 id="repository-list-heading">My repositories</h1>
+            <p>Manage and browse your personal repositories.</p>
+        </header>
+
+        <form class="repository-filter-form" method="get" action="{% url 'repositories:list' %}">
+            <div class="repository-filter-field">
+                <label for="repository-search-query">Filter by name</label>
+                <input
+                    id="repository-search-query"
+                    type="search"
+                    name="q"
+                    value="{{ search_query }}"
+                    placeholder="Repository name"
+                >
+            </div>
+            <div class="repository-filter-field">
+                <label for="repository-visibility-filter">Visibility</label>
+                <select id="repository-visibility-filter" name="visibility">
+                    <option value="">All visibilities</option>
+                    {% for visibility_value, visibility_label in visibility_choices %}
+                        <option
+                            value="{{ visibility_value }}"
+                            {% if visibility_filter == visibility_value %}selected{% endif %}
+                        >{{ visibility_label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="repository-filter-actions">
+                <button class="button" type="submit">Apply filters</button>
+                {% if search_query or visibility_filter %}
+                    <a href="{% url 'repositories:list' %}">Clear filters</a>
+                {% endif %}
+            </div>
+        </form>
+
+        {% if repositories %}
+            <div class="admin-table-wrap">
+                <table class="admin-table repository-list-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">Name</th>
+                            <th scope="col">Visibility</th>
+                            <th scope="col">Description</th>
+                            <th scope="col">Last update</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for repository in repositories %}
+                            <tr>
+                                <th scope="row">
+                                    <a href="{% url 'repositories:detail' repository.owner.username repository.name %}">
+                                        {{ repository.full_name }}
+                                    </a>
+                                </th>
+                                <td>{{ repository.get_visibility_display }}</td>
+                                <td>{{ repository.description|default:"No description" }}</td>
+                                <td>
+                                    <time datetime="{{ repository.updated_at|date:'c' }}">
+                                        {{ repository.updated_at|date:"DATETIME_FORMAT" }}
+                                    </time>
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% else %}
+            <div class="user-directory-empty repository-list-empty">
+                {% if search_query or visibility_filter %}
+                    <p>No repositories match these filters.</p>
+                {% else %}
+                    <p>You have not created any repositories yet.</p>
+                {% endif %}
+                {% if not user.is_admin_role %}
+                    <a class="button" href="{% url 'repositories:create' %}">Create a repository</a>
+                {% endif %}
+            </div>
+        {% endif %}
+
+        {% if is_paginated %}
+            <nav class="user-pagination" aria-label="Repository list pages">
+                {% if page_obj.has_previous %}
+                    <a
+                        rel="prev"
+                        href="?{% if search_query %}q={{ search_query|urlencode }}&amp;{% endif %}{% if visibility_filter %}visibility={{ visibility_filter|urlencode }}&amp;{% endif %}page={{ page_obj.previous_page_number }}"
+                    >Previous</a>
+                {% else %}
+                    <span aria-disabled="true">Previous</span>
+                {% endif %}
+                <span aria-current="page">
+                    Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}
+                </span>
+                {% if page_obj.has_next %}
+                    <a
+                        rel="next"
+                        href="?{% if search_query %}q={{ search_query|urlencode }}&amp;{% endif %}{% if visibility_filter %}visibility={{ visibility_filter|urlencode }}&amp;{% endif %}page={{ page_obj.next_page_number }}"
+                    >Next</a>
+                {% else %}
+                    <span aria-disabled="true">Next</span>
+                {% endif %}
+            </nav>
+        {% endif %}
+    </section>
+{% endblock %}
