@@ -26,6 +26,37 @@ from .permissions import (
 from .registry import RegistryError, get_registry_service
 
 
+class RepositoryListView(LoginRequiredMixin, ListView):
+    context_object_name = "repositories"
+    template_name = "repositories/list.html"
+    paginate_by = 25
+
+    def get_queryset(self):
+        repositories = Repository.objects.filter(
+            owner=self.request.user,
+            is_official=False,
+        )
+        search_query = self.request.GET.get("q", "").strip()
+        if search_query:
+            repositories = repositories.filter(name__icontains=search_query)
+
+        visibility = self.request.GET.get("visibility", "")
+        if visibility in Visibility.values:
+            repositories = repositories.filter(visibility=visibility)
+
+        return repositories.order_by("-updated_at", "name", "pk")
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["search_query"] = self.request.GET.get("q", "").strip()
+        visibility = self.request.GET.get("visibility", "")
+        context["visibility_filter"] = (
+            visibility if visibility in Visibility.values else ""
+        )
+        context["visibility_choices"] = Visibility.choices
+        return context
+
+
 class RepositoryDetailView(RepositoryPermissionMixin, DetailView):
     context_object_name = "repository"
     template_name = "repositories/detail.html"
