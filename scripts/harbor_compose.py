@@ -142,6 +142,7 @@ def configure_token_gateway(compose, origin, keys, tls_cert, tls_key, project):
             "REGISTRY_TOKEN_ORIGIN": origin,
             "REGISTRY_HARBOR_CORE_URL": "http://core:8080",
             "REGISTRY_API_PROJECT": project,
+            "REGISTRY_API_URL": "http://core:8080",
             "REGISTRY_TOKEN_ALLOW_LOCAL_HTTP": "true" if local_http else "false",
         },
         "volumes": [key_mount],

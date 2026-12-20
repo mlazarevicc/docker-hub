@@ -1,0 +1,2 @@
+scripts/generate_registry_keys.sh text eol=lf
+scripts/test_harbor_adapter.sh text eol=lf

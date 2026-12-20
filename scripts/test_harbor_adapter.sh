@@ -19,9 +19,16 @@ sed -e 's/^hostname:.*/hostname: harbor-ci.test/' \
     "$harbor/harbor.yml.tmpl" > "$harbor/harbor.yml"
 (cd "$harbor" && sudo ./prepare)
 sudo find "$harbor/common/config" -type f -name env -exec chown "$(id -u):$(id -g)" {} +
-python scripts/harbor_compose.py "$harbor" > "$tmp/harbor.json"
+keys="$tmp/keys"
+sh scripts/generate_registry_keys.sh "$keys"
+sudo chown 10001 "$keys/signing-key.pem"
+gateway=http://127.0.0.1:5081
+python scripts/harbor_compose.py "$harbor" --token-origin "$gateway" --token-keys "$keys" > "$tmp/harbor.json"
 cat > "$tmp/test.yml" <<'YAML'
 services:
+  web:
+    environment:
+      SUPERADMIN_PASSWORD_FILE: /tmp/smoke-superadmin-password.txt
   proxy:
     networks:
       poc: {}
@@ -30,9 +37,13 @@ services:
 networks:
   poc: {}
 YAML
-compose=(docker compose -p registry-adapter-ci -f docker-compose.yml -f "$tmp/harbor.json" -f "$tmp/test.yml")
-trap '"${compose[@]}" down --volumes' EXIT
+compose=(docker compose -p "registry-smoke-$(basename "$tmp" | tr A-Z a-z | tr -cd a-z0-9)" -f docker-compose.yml -f "$tmp/harbor.json" -f "$tmp/test.yml")
+cleanup() {
+  "${compose[@]}" down --volumes
+  sudo rm -rf -- "$tmp"
+}
+trap cleanup EXIT
 "${compose[@]}" up -d proxy registryctl jobservice
 HARBOR_SMOKE_URL="$origin" HARBOR_SMOKE_ADMIN_PASSWORD="$password" \
   DOCKER_CONFIG="$tmp/docker-client" DJANGO_SETTINGS_MODULE=dockerhub.settings_unit DEBUG=False \
-  python -m repositories.harbor_smoke
+  python -m repositories.harbor_smoke "$gateway" "${compose[@]}"

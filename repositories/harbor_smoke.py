@@ -2,8 +2,11 @@
 import base64
 import json
 import os
+import secrets
 import subprocess
+import sys
 import time
+from pathlib import Path
 from urllib.error import URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
@@ -75,6 +78,96 @@ def main():
         assert all(tag.size and tag.pushed_at for tag in tags)
         registry.delete_tag(repository, "v1")
         assert [tag.name for tag in registry.list_tags(repository)] == ["latest"]
+
+    if len(sys.argv) > 1:
+        smoke_test_gateway(api, urlsplit(sys.argv[1]).netloc, sys.argv[2:])
+
+
+def smoke_test_gateway(api, registry_host, compose):
+    project = "portal"
+    api("/projects", {"project_name": project, "metadata": {"public": "false"}})
+    robot = api("/robots", {
+        "name": "transfer", "level": "project", "duration": 1,
+        "permissions": [{"kind": "project", "namespace": project, "access": [
+            {"resource": "repository", "action": "pull"},
+            {"resource": "repository", "action": "push"},
+        ]}],
+    })
+    password = secrets.token_hex(24)
+    compose_env = {
+        **os.environ,
+        "REGISTRY_TRANSFER_USERNAME": robot["name"],
+        "REGISTRY_TRANSFER_PASSWORD": robot["secret"],
+    }
+
+    def run_compose(*args, **kwargs):
+        subprocess.run([*compose, *args], check=True, env=compose_env, **kwargs)
+
+    run_compose("up", "-d", "--build", "--wait", "--wait-timeout", "240", "nginx")
+    fixture = f"""
+from accounts.models import User
+from repositories.models import Repository, Visibility
+
+owner = User.objects.create_user(username="smoke-owner", password={password!r})
+User.objects.create_user(username="smoke-other", password={password!r})
+Repository.objects.create(owner=owner, name="public")
+Repository.objects.create(owner=owner, name="private", visibility=Visibility.PRIVATE)
+"""
+    run_compose("exec", "-T", "web", "python", "manage.py", "shell", input=fixture, text=True)
+
+    clients = Path(os.environ["DOCKER_CONFIG"]).parent
+    for user in ("smoke-owner", "smoke-other", "anonymous"):
+        config = clients / user
+        config.mkdir()
+        # Keep each actor isolated from host credentials and credential helpers.
+        (config / "config.json").write_text('{"auths":{"unused.invalid":{}}}', encoding="utf-8")
+
+    def docker(user, *args, password_input=None, denied=False):
+        result = subprocess.run(
+            ["docker", "--config", str(clients / user), *args],
+            input=password_input, text=True, capture_output=True, timeout=120,
+        )
+        output = result.stdout + result.stderr
+        if denied:
+            if not result.returncode or not any(
+                marker in output.lower() for marker in ("denied", "unauthorized", "401", "403")
+            ):
+                raise AssertionError(f"Expected registry access denial for {user}: {args}\n{output}")
+        else:
+            if result.returncode:
+                raise RuntimeError(f"Docker command failed for {user}: {args}\n{output}")
+        print(f"{user}: {args[0]} {'denied' if denied else 'succeeded'}", flush=True)
+
+    owner = "smoke-owner"
+    other = "smoke-other"
+    anonymous = "anonymous"
+    docker(owner, "login", registry_host, "-u", owner, "--password-stdin",
+           password_input="incorrect\n", denied=True)
+    for user in (owner, other):
+        docker(user, "login", registry_host, "-u", user, "--password-stdin",
+               password_input=password + "\n")
+
+    public = f"{registry_host}/{owner}/public:v1"
+    private = f"{registry_host}/{owner}/private:v1"
+    missing = f"{registry_host}/{owner}/missing:v1"
+    # Use fresh tags for denied pushes. Docker can skip uploading an existing manifest.
+    public_write = f"{registry_host}/{owner}/public:unauthorized"
+    private_write = f"{registry_host}/{owner}/private:unauthorized"
+    for image in (public, private, missing, public_write, private_write):
+        docker(owner, "tag", "alpine:3.23", image)
+    for image in (public, private):
+        docker(owner, "push", "--platform", "linux/amd64", image)
+        docker(owner, "pull", image)
+    docker(anonymous, "pull", public)
+    docker(anonymous, "pull", private, denied=True)
+    docker(other, "pull", private, denied=True)
+    for user, image in (
+        (anonymous, public_write),
+        (other, public_write),
+        (other, private_write),
+        (owner, missing),
+    ):
+        docker(user, "push", "--platform", "linux/amd64", image, denied=True)
 
 
 if __name__ == "__main__":
