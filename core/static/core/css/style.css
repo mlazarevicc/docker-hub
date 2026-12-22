@@ -816,6 +816,21 @@ main {
     overflow-wrap: anywhere;
 }
 
+.repository-edit-card h1 {
+    overflow-wrap: anywhere;
+}
+
+.repository-edit-identity {
+    display: grid;
+    gap: 0.3rem;
+    color: #526579;
+}
+
+.repository-edit-cancel {
+    display: inline-block;
+    margin: 1rem 0 0 0.75rem;
+}
+
 .repository-detail-meta {
     display: flex;
     flex-wrap: wrap;
@@ -857,6 +872,14 @@ main {
     color: #627d98;
     background: #f3f7fa;
     cursor: not-allowed;
+}
+
+a.repository-action-button {
+    text-decoration: none;
+}
+
+a.repository-action-button:hover {
+    background: #f3f7fa;
 }
 
 .repository-cli-instructions {

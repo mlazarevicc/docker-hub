@@ -1,3 +1,5 @@
+import logging
+
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin, UserPassesTestMixin
@@ -6,7 +8,7 @@ from django.db import IntegrityError, transaction
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse, reverse_lazy
 from django.views import View
-from django.views.generic import CreateView, DetailView, ListView
+from django.views.generic import CreateView, DetailView, ListView, UpdateView
 
 from accounts.models import UserRole
 
@@ -15,6 +17,7 @@ from .forms import (
     OFFICIAL_DUPLICATE_NAME_MESSAGE,
     OfficialRepositoryForm,
     RepositoryForm,
+    RepositorySettingsForm,
 )
 from .mixins import RepositoryPermissionMixin
 from .models import Repository, Star, Visibility
@@ -24,6 +27,17 @@ from .permissions import (
     get_repository_permission,
 )
 from .registry import RegistryError, get_registry_service
+
+logger = logging.getLogger(__name__)
+
+
+def repository_detail_url(repository):
+    if repository.is_official:
+        return reverse("repositories:official_detail", args=[repository.name])
+    return reverse(
+        "repositories:detail",
+        args=[repository.owner.username, repository.name],
+    )
 
 
 class RepositoryListView(LoginRequiredMixin, ListView):
@@ -87,6 +101,49 @@ class RepositoryDetailView(RepositoryPermissionMixin, DetailView):
             context["tags"] = []
             context["registry_error"] = True
         return context
+
+
+class RepositoryEditView(LoginRequiredMixin, RepositoryPermissionMixin, UpdateView):
+    context_object_name = "repository"
+    form_class = RepositorySettingsForm
+    template_name = "repositories/edit.html"
+    required_permission = RepositoryPermission.ADMIN
+    slug_field = "name"
+    slug_url_kwarg = "name"
+
+    def get_queryset(self):
+        repositories = Repository.objects.select_related("owner")
+        if "owner" in self.kwargs:
+            return repositories.filter(
+                is_official=False,
+                owner__username=self.kwargs["owner"],
+                name=self.kwargs["name"],
+            )
+        return repositories.filter(is_official=True, name=self.kwargs["name"])
+
+    def get_success_url(self):
+        return repository_detail_url(self.object)
+
+    def form_valid(self, form):
+        changed_fields = tuple(form.changed_data)
+        previous_visibility = form.initial["visibility"]
+        response = super().form_valid(form)
+        messages.success(
+            self.request,
+            f"Repository {self.object.full_name} settings updated.",
+        )
+        if changed_fields:
+            logger.info(
+                "Repository settings updated repository_id=%s repository=%s "
+                "actor_id=%s changed_fields=%s visibility_from=%s visibility_to=%s",
+                self.object.pk,
+                self.object.full_name,
+                self.request.user.pk,
+                ",".join(changed_fields),
+                previous_visibility,
+                self.object.visibility,
+            )
+        return response
 
 
 class RepositoryCreateView(LoginRequiredMixin, UserPassesTestMixin, CreateView):

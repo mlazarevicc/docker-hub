@@ -44,3 +44,10 @@ class OfficialRepositoryForm(forms.ModelForm):
         if Repository.objects.filter(is_official=True, name=name).exists():
             raise forms.ValidationError(OFFICIAL_DUPLICATE_NAME_MESSAGE)
         return name
+
+
+class RepositorySettingsForm(forms.ModelForm):
+    class Meta:
+        model = Repository
+        fields = ("description", "visibility")
+        widgets = {"description": forms.Textarea(attrs={"rows": 3})}

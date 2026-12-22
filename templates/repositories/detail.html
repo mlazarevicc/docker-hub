@@ -20,7 +20,10 @@
             </dl>
             {% if can_manage %}
                 <div class="repository-actions" aria-label="Repository actions">
-                    <button class="repository-action-button" type="button" disabled title="Editing is not available yet.">Edit</button>
+                    <a
+                        class="repository-action-button"
+                        href="{% if repository.is_official %}{% url 'repositories:official_edit' repository.name %}{% else %}{% url 'repositories:edit' repository.owner.username repository.name %}{% endif %}"
+                    >Edit</a>
                     <button class="repository-action-button" type="button" disabled title="Deleting is not available yet.">Delete</button>
                     <details class="repository-cli-instructions">
                         <summary class="repository-action-button">CLI push instructions</summary>
