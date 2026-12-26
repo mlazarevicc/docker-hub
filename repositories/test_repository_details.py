@@ -142,7 +142,11 @@ class RepositoryDetailIntegrationTests(TestCase):
 
         self.client.force_login(self.owner)
         owner_response = self.client.get(public_url)
-        self.assertContains(owner_response, ">Edit<")
+        self.assertContains(owner_response, "Edit")
+        self.assertContains(
+            owner_response,
+            f'href="{reverse("repositories:edit", args=["repository-owner", "public-api"])}"',
+        )
         self.assertContains(owner_response, ">Delete<")
         self.assertContains(owner_response, "CLI push instructions")
         self.assertContains(
@@ -161,6 +165,10 @@ class RepositoryDetailIntegrationTests(TestCase):
             self.official_url(self.public_official)
         )
         self.assertContains(managed_official_response, "CLI push instructions")
+        self.assertContains(
+            managed_official_response,
+            f'href="{reverse("repositories:official_edit", args=["official-api"])}"',
+        )
 
         private_official_response = self.client.get(
             self.official_url(self.private_official)
