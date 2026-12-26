@@ -157,8 +157,9 @@ load `.env` itself. Open http://localhost:8000/.
 
 ## Docker Compose
 
-Start the full local stack from the repository root. This Compose setup builds
-the web image from the local source:
+For the standard stack with Docker CLI access, follow
+[Self-hosted Harbor](#self-hosted-harbor). To start the web application and
+its supporting services for local development, build from the repository root:
 
 ```powershell
 docker compose up --build
@@ -293,22 +294,13 @@ and Elasticsearch if you run the full stack.
 2. Run `sudo ./prepare` from the Harbor installer directory. Use the generated
    configuration with the commands below. The installer-generated Compose file
    publishes ports on its own, so use it as input to the converter.
-3. From this repository's root on the same host, run the following commands.
-   Set `HARBOR_HOME` to the absolute installer directory.
+Run the authenticated Compose configuration below from the repository root,
+with `HARBOR_HOME` set to the absolute installer directory. The application and
+Harbor run in one Compose project. The Harbor proxy and registry stay internal.
+Image data persists in `harbor_registry_data`, and Harbor stores its database
+and signing keys in the installer data directory.
 
-   ```bash
-   python3 scripts/harbor_compose.py "$HARBOR_HOME" > "$HARBOR_HOME/internal.compose.json"
-   docker compose -f docker-compose.yml -f "$HARBOR_HOME/internal.compose.json" config --quiet
-   docker compose -f docker-compose.yml -f "$HARBOR_HOME/internal.compose.json" up -d
-   ```
-
-Both stacks run under one Compose project. Harbor's proxy and registry only
-join the internal Harbor network, with no published host ports. Image data
-persists in `harbor_registry_data`, and Harbor keeps its database and signing
-keys in the installer data directory. The application Nginx will route registry
-traffic once application authentication and authorization are integrated.
-
-### Portal credentials for Docker CLI
+### Standard Compose startup with the authenticated registry
 
 Generate the token signing files on the Docker host with OpenSSL. Use a new
 directory outside the checkout. The private PEM must be readable by the
@@ -321,7 +313,7 @@ sh scripts/generate_registry_keys.sh "$KEYS"
 sudo chown 10001 "$KEYS/signing-key.pem"
 ```
 
-To enable the registry gateway, prepare Harbor as described above and generate
+For the standard startup, prepare Harbor and its project accounts, then generate
 the Compose fragment with a public HTTPS origin and an appropriate TLS
 certificate and private key. The TLS files are separate from the JWT signing
 files. Add the registry hostname to `ALLOWED_HOSTS`.
@@ -337,8 +329,24 @@ docker login registry.example.com -u YOUR_PORTAL_USERNAME
 
 For an isolated local test, use `--token-origin http://127.0.0.1:5081` and omit
 the TLS arguments. The generated gateway binds that port to loopback only.
-Use `docker login 127.0.0.1:5081 -u YOUR_PORTAL_USERNAME` and enter the portal
-password at the prompt. The ordinary application HTTP listener does not serve
+With the Harbor project and robot accounts configured below, run the same
+combined Compose command. Create a repository in the portal, then substitute
+its owner and name below. Use the configured HTTPS host in place of
+`127.0.0.1:5081` outside local development.
+
+```bash
+registry=127.0.0.1:5081
+image="$registry/owner/name:v1"
+docker login "$registry" -u YOUR_PORTAL_USERNAME
+docker pull alpine:3.23
+docker tag alpine:3.23 "$image"
+docker push "$image"
+docker pull "$image"
+```
+
+For a public repository, run `docker logout "$registry"` and then
+`docker pull "$image"` to verify anonymous access. A private image requires
+an authorized portal account. The ordinary application HTTP listener does not serve
 the token endpoint. Keep the loopback configuration out of releases.
 
 The gateway routes image operations through Harbor Core and token requests to
@@ -369,7 +377,6 @@ the private Compose environment file. Quote robot usernames with single
 quotes when they contain a dollar sign.
 
 ```dotenv
-REGISTRY_API_URL=http://core:8080
 REGISTRY_API_USERNAME='replace-with-metadata-robot-name'
 REGISTRY_API_PASSWORD='replace-with-metadata-robot-secret'
 REGISTRY_TRANSFER_USERNAME='replace-with-transfer-robot-name'
@@ -382,6 +389,20 @@ configuration. After pushing a tag, refresh the local metadata with
 For an official repository pass its unprefixed name to the command. A tag
 pushed before this mapping needs to be pushed again through the updated
 gateway to appear in the Harbor project and the PostgreSQL mirror.
+
+### Registry integration smoke test
+
+From the repository root on Linux or WSL with Docker Compose, Python
+dependencies installed, and `sudo` available, run:
+
+```bash
+bash scripts/test_harbor_adapter.sh
+```
+
+CI runs the same test. It starts a fresh Compose project, checks metadata
+against Harbor, and exercises login, push, pull and access denials through the
+portal's Nginx endpoint. The test uses loopback ports 5080 and 5081 and removes
+its Compose volumes on exit.
 
 ### Isolated compatibility check
 
